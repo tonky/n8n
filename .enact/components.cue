@@ -914,6 +914,7 @@ pipeline: schema.#Pipeline & {
 					needs: ["build", "@n8n/db:build"]
 					// Keep the owned recorder within the 12 GiB carrier (10 GiB payload + 2 GiB reserve).
 					record_resources: {cpus: 4.0, memory_mb: 10240}
+					recorded_by: ["e2e-footprint.mjs"]
 					tasks: [{
 						name:      "Run Tests"
 						command:   "helpers/playwright-runner.sh {relative_targets}"
