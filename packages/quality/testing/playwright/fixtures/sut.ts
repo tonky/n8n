@@ -7,6 +7,7 @@ import {
 	type N8NStack,
 } from 'n8n-containers/stack';
 
+import { nativeBackendServices, nativeBackendUrl, nativeProxyCapability } from './native-backend';
 import { ApiHelpers } from '../services/api-helper';
 import { TestError } from '../Types';
 
@@ -111,5 +112,14 @@ export function attach(env: NodeJS.ProcessEnv = process.env): Sut {
 }
 
 export async function startSut(config: N8NConfig): Promise<Sut> {
+	const nativeUrl = nativeBackendUrl();
+	if (nativeUrl) {
+		const sut = attach({ ...process.env, N8N_BASE_URL: nativeUrl });
+		await resetDatabase(nativeUrl);
+		return {
+			...sut,
+			services: nativeProxyCapability(config) ? await nativeBackendServices(config) : sut.services,
+		};
+	}
 	return process.env.N8N_BASE_URL ? attach() : await startTestcontainers(config);
 }

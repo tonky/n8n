@@ -75,13 +75,21 @@ export class V2Runner implements EngineRunner {
 	private container?: StartedPostgreSqlContainer;
 
 	async start(): Promise<void> {
+		const envUri = process.env.N8N_TEST_POSTGRES_URI;
+		if (envUri) {
+			await this.engine.start(envUri);
+			return;
+		}
 		this.container = await new PostgreSqlContainer(POSTGRES_IMAGE).start();
 		await this.engine.start(this.container.getConnectionUri());
 	}
 
 	async stop(): Promise<void> {
 		await this.engine.stop();
-		await this.container?.stop();
+		if (this.container) {
+			await this.container.stop();
+			this.container = undefined;
+		}
 	}
 
 	async run(parityCase: ParityCase): Promise<RawOutcome> {

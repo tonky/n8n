@@ -13,6 +13,7 @@ import {
 	watchCanvasRuns,
 	workflowSettingsFor,
 } from './engine-parity';
+import { nativeBackendUrl, nativeProxyCapability } from './native-backend';
 import { resolveConfig } from './resolve-config';
 import {
 	roleFromTags,
@@ -154,9 +155,10 @@ export const test = base.extend<
 
 	// Service requirements come from test.use(), so projects cannot filter them by title.
 	containerRequirement: [
-		async ({ capability, sut }, use, testInfo) => {
+		async ({ capability, n8nStackConfig, sut }, use, testInfo) => {
 			testInfo.skip(
-				shouldSkipContainerRequirement(capability, !sut.stack),
+				!(nativeBackendUrl() && nativeProxyCapability(n8nStackConfig)) &&
+					shouldSkipContainerRequirement(capability, !sut.stack),
 				'This test requires container services',
 			);
 			await use(undefined);
@@ -230,7 +232,16 @@ export const test = base.extend<
 		await use(async (requirements) => await setupTestRequirements(n8n, context, requirements));
 	},
 
-	services: async ({ sut }, use) => await use(sut.services),
+	services: async ({ sut, n8nStackConfig }, use, testInfo) => {
+		if (nativeBackendUrl() && !nativeProxyCapability(n8nStackConfig)) {
+			// The same upstream local-mode exclusion, applied before auto service fixtures.
+			testInfo.skip(
+				shouldSkipContainerRequirement(n8nStackConfig, true),
+				'This test requires container services',
+			);
+		}
+		await use(sut.services);
+	},
 });
 
 export { expect };

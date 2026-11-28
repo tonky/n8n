@@ -3,6 +3,7 @@ import type { N8NConfig } from 'n8n-containers/stack';
 
 import { ALLOW_CONTAINER_ONLY, CONTAINER_ONLY_MODES, LICENSED_TAG } from './fixtures/capabilities';
 import { ENGINE_TAG_PREFIX } from './fixtures/engine-parity';
+import { nativeBackendUrl } from './fixtures/native-backend';
 import { getBackendUrl, getFrontendUrl } from './utils/url-helper';
 
 // Tests that require container environment (won't run against local n8n).
@@ -206,6 +207,8 @@ export function getProjects(): Project[] {
 		projects.push({
 			name: 'e2e',
 			testDir: './tests/e2e',
+			// A single external backend cannot isolate concurrent workers.
+			...(nativeBackendUrl() ? { workers: 1 } : {}),
 			grepInvert: ALLOW_CONTAINER_ONLY ? undefined : CONTAINER_ONLY,
 			fullyParallel: true,
 			use: { baseURL: getFrontendUrl() },

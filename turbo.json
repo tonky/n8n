@@ -1,5 +1,5 @@
 {
-	"globalEnv": ["CI", "BUILD_WITH_COVERAGE"],
+	"globalEnv": ["CI", "BUILD_WITH_COVERAGE", "ENACT_UPSTREAM_OUTPUT_KEY"],
 	// VITEST_RETRY is not hashed, so a merge queue run can still use cached master test results.
 	"globalPassThroughEnv": ["CODECOV_TOKEN", "COVERAGE_ENABLED", "SENTRY_AUTH_TOKEN", "VITEST_RETRY"],
 	"boundaries": {
