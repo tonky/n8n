@@ -733,8 +733,8 @@ pipeline: schema.#Pipeline & {
 			recorder:    "own"
 			target_scope: _target_scope & {
 				let _notRun = [{
-					tests:  [for d in ["cli-workflows", "evals", "infrastructure", "performance"] {P.dir + "/tests/" + d + "/**/*.spec.ts"}]
-					reason: "Playwright projects other than e2e and dev-server-smoke: upstream runs them against containers (infrastructure, performance), workflow fixtures (cli-workflows) or an LLM (evals)"
+					tests:  [for d in ["cli-workflows", "deployment", "evals", "infrastructure", "performance"] {P.dir + "/tests/" + d + "/**/*.spec.ts"}]
+					reason: "Playwright projects other than e2e and dev-server-smoke: upstream runs them against published nightly/container images (deployment via test-deployment-cells.yml, infrastructure, performance), workflow fixtures (cli-workflows) or an LLM (evals)"
 				}, {
 					tests: [for s in [
 						"auth/token-exchange", "settings/log-streaming/log-streaming", "settings/log-streaming/log-streaming-delivery", "workflow-reviews/required-approval", "workflow-reviews/review-round-trip",
@@ -883,7 +883,7 @@ pipeline: schema.#Pipeline & {
 						]
 						#ignore: [
 							P.dir + "/tests/e2e/**/*.spec.ts",
-							for d in ["cli-workflows", "evals", "infrastructure", "performance"] {P.dir + "/tests/" + d + "/**/*.spec.ts"},
+							for d in ["cli-workflows", "deployment", "evals", "infrastructure", "performance"] {P.dir + "/tests/" + d + "/**/*.spec.ts"},
 							P.dir + "/**/*.test.{ts,mjs}",
 							_ed + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 							_ed + "/**/{__tests__,__mocks__,test,tests}/**",

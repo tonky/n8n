@@ -177,7 +177,11 @@ jobs:
     permissions:
       actions: read
       contents: read
-    runs-on: ubuntu-26.04
+    runs-on:
+    - self-hosted
+    - Linux
+    - tonky-ci
+    - tonky-ci-c2m6g
     timeout-minutes: 10
     outputs:
       builds__n8n_db__build: ${{ steps.diff.outputs.builds__n8n_db__build }}
@@ -566,17 +570,23 @@ jobs:
       timeout-minutes: 5
       run: |
         set -euo pipefail
-        mkdir -p bin/linux-x86_64
+        arch=$(uname -m)
+        case "$arch" in
+          x86_64|aarch64) ;;
+          arm64) arch=aarch64 ;;
+          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        esac
+        mkdir -p "bin/linux-${arch}"
         base="https://github.com/tonky/n8n/releases/download/enact-bin-c139e9261c9480ef"
-        curl -fsSL "$base/enact-linux-x86_64" -o bin/linux-x86_64/enact & _enact_fetch_p1=$!
-        curl -fsSL "$base/enve-linux-x86_64" -o bin/linux-x86_64/enve & _enact_fetch_p2=$!
-        curl -fsSL "$base/enact-ebpf-loader-linux-x86_64" -o bin/linux-x86_64/enact-ebpf-loader & _enact_fetch_p3=$!
+        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
+        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
+        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
         _enact_fetch_rc=0
         wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
         wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
         wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
         [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
-        chmod +x bin/linux-x86_64/enact bin/linux-x86_64/enve bin/linux-x86_64/enact-ebpf-loader
+        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
     - name: Install committed enact & enve builds
       run: |
         P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
@@ -969,7 +979,11 @@ jobs:
     - test-built--n8n-db--build-cli--build
     - test-built--n8n-db--build-cli--build-playwright--build
     if: always()
-    runs-on: ubuntu-26.04
+    runs-on:
+    - self-hosted
+    - Linux
+    - tonky-ci
+    - tonky-ci-c2m6g
     timeout-minutes: 5
     steps:
     - name: Checkout Tested Tree Metadata
@@ -1315,7 +1329,11 @@ jobs:
     - test-built--n8n-db--build-cli--build
     - test-built--n8n-db--build-cli--build-playwright--build
     if: "!cancelled()"
-    runs-on: ubuntu-26.04
+    runs-on:
+    - self-hosted
+    - Linux
+    - tonky-ci
+    - tonky-ci-c2m6g
     timeout-minutes: 15
     steps:
     - name: Probe Runner Caches
@@ -1654,17 +1672,23 @@ jobs:
       timeout-minutes: 5
       run: |
         set -euo pipefail
-        mkdir -p bin/linux-x86_64
+        arch=$(uname -m)
+        case "$arch" in
+          x86_64|aarch64) ;;
+          arm64) arch=aarch64 ;;
+          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        esac
+        mkdir -p "bin/linux-${arch}"
         base="https://github.com/tonky/n8n/releases/download/enact-bin-c139e9261c9480ef"
-        curl -fsSL "$base/enact-linux-x86_64" -o bin/linux-x86_64/enact & _enact_fetch_p1=$!
-        curl -fsSL "$base/enve-linux-x86_64" -o bin/linux-x86_64/enve & _enact_fetch_p2=$!
-        curl -fsSL "$base/enact-ebpf-loader-linux-x86_64" -o bin/linux-x86_64/enact-ebpf-loader & _enact_fetch_p3=$!
+        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
+        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
+        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
         _enact_fetch_rc=0
         wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
         wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
         wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
         [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
-        chmod +x bin/linux-x86_64/enact bin/linux-x86_64/enve bin/linux-x86_64/enact-ebpf-loader
+        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
     - name: Install committed enact & enve builds
       run: |
         P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
@@ -1813,3 +1837,815 @@ jobs:
       seed_caches: ${{ inputs.seed_caches }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
+  warm-hosted-caches:
+    name: Warm Hosted L1 Caches
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+    - name: Probe Runner Caches
+      id: runner_caches
+      run: |
+        set -euo pipefail
+        host="${ENACT_HOST_CACHE:-}"
+        if [ -n "$host" ] && ! { [ -d "$host/repo" ] && [ -w "$host/repo" ]; }; then
+            echo "::warning::ENACT_HOST_CACHE=$host has no writable repo/ directory; using GitHub's cache"
+            host=""
+        fi
+        if [ -n "$host" ]; then
+            mkdir -p "$host/repo/git" "$host/repo/outputs"
+            echo "ENACT_GIT_MIRROR=$host/repo/git/${GITHUB_REPOSITORY##*/}.git" >> "$GITHUB_ENV"
+            echo "ENACT_OUTPUTS_CACHE=$host/repo/outputs" >> "$GITHUB_ENV"
+        fi
+        echo "ENACT_HOST_CACHE=$host" >> "$GITHUB_ENV"
+        printf 'host=%s\n' "$host" >> "$GITHUB_OUTPUT"
+        printf 'Host cache: %s\n' "${host:-none}"
+    - name: Checkout Repository (sparse) from the Host Mirror
+      id: host_checkout
+      if: ${{ steps.runner_caches.outputs.host != '' }}
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        mirror="$ENACT_GIT_MIRROR"
+        target_sha="$GITHUB_SHA"
+        scored_control=0
+        if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${ENACT_CONTROL_PIN_REQUIRED:-}" = "true" ]; then
+            scored_control=1
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            if [ "$scored_control" -ne 1 ]; then
+                echo "::error::control_checkout_sha override is refused outside scored-control workflow_dispatch (control_pin_required=true)" >&2
+                exit 1
+            fi
+            case "$ENACT_CONTROL_CHECKOUT_SHA" in
+                *[!0-9a-fA-F]*)
+                    echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                    exit 1
+                    ;;
+            esac
+            if [ "${#ENACT_CONTROL_CHECKOUT_SHA}" -ne 40 ]; then
+                echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                exit 1
+            fi
+            target_sha="$ENACT_CONTROL_CHECKOUT_SHA"
+        elif [ "$scored_control" -eq 1 ]; then
+            echo "::error::scored-control dispatch requires non-empty control_checkout_sha" >&2
+            exit 1
+        fi
+        export GIT_CONFIG_COUNT=2
+        export GIT_CONFIG_KEY_0=safe.directory
+        export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+        export GIT_CONFIG_KEY_1=safe.directory
+        export GIT_CONFIG_VALUE_1="$mirror"
+        header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$ENACT_GIT_TOKEN" | base64 | tr -d '\n')"
+        base_ref="${GITHUB_BASE_REF:-${ENACT_BASE_REF:-}}"
+        depth="${ENACT_HOST_FETCH_DEPTH:-50}"
+        fetch_args=(--no-tags)
+        if [ "$depth" != "0" ]; then
+            fetch_args+=("--depth=$depth")
+        fi
+        refs=()
+        case "${GITHUB_REF:-}" in
+            refs/heads/*|refs/pull/*|refs/tags/*) refs+=("+$GITHUB_REF:$GITHUB_REF") ;;
+        esac
+        if [ -n "$base_ref" ] && [ "refs/heads/$base_ref" != "${GITHUB_REF:-}" ]; then
+            refs+=("+refs/heads/$base_ref:refs/heads/$base_ref")
+        fi
+        (
+            flock 9
+            if [ ! -f "$mirror/HEAD" ]; then
+                git init -q --bare "$mirror"
+                git -C "$mirror" config uploadpack.allowAnySHA1InWant true
+                git -C "$mirror" config gc.auto 0
+            fi
+            ref_current=""
+            case "${GITHUB_REF:-}" in
+                refs/heads/*|refs/pull/*|refs/tags/*) ref_current=$(git -C "$mirror" rev-parse --verify -q "$GITHUB_REF^{commit}" 2>/dev/null || true) ;;
+                *) ref_current="$target_sha" ;;
+            esac
+            base_missing=0
+            if [ -n "$base_ref" ] && ! git -C "$mirror" rev-parse --verify -q "refs/heads/$base_ref^{commit}" >/dev/null 2>&1; then
+                base_missing=1
+            fi
+            if [ -z "$(find "$mirror/HEAD" -mmin -1 2>/dev/null || true)" ] || [ "$ref_current" != "$target_sha" ] || [ "$base_missing" = 1 ] || ! git -C "$mirror" cat-file -e "$target_sha^{commit}" 2>/dev/null; then
+                if [ "${#refs[@]}" -gt 0 ]; then
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "${refs[@]}" \
+                        || git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                else
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                fi
+                if ! git -C "$mirror" cat-file -e "$target_sha^{commit}" 2>/dev/null; then
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                fi
+            fi
+            touch "$mirror" "$mirror/HEAD" 2>/dev/null || true
+        ) 9>"$mirror.lock"
+        cd "$GITHUB_WORKSPACE"
+        trap 'rm -rf "$GITHUB_WORKSPACE/.git"' ERR
+        find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+        git init -q .
+        echo "$mirror/objects" > .git/objects/info/alternates
+        [ ! -f "$mirror/shallow" ] || cp "$mirror/shallow" .git/shallow
+        git remote add origin "$url"
+        git config --local "http.$GITHUB_SERVER_URL/.extraheader" "$header"
+        git config --local gc.auto 0
+        mirror_branches=()
+        case "${GITHUB_REF:-}" in
+            refs/heads/*) mirror_branches+=("${GITHUB_REF#refs/heads/}") ;;
+        esac
+        if [ -n "$base_ref" ] && [ "refs/heads/$base_ref" != "${GITHUB_REF:-}" ]; then
+            mirror_branches+=("$base_ref")
+        fi
+        if [ "${#mirror_branches[@]}" -gt 0 ]; then
+            for ref_branch in "${mirror_branches[@]}"; do
+                ref_sha=$(git -C "$mirror" rev-parse --verify -q "refs/heads/$ref_branch^{commit}" 2>/dev/null || true)
+                if [ -n "$ref_sha" ]; then
+                    git update-ref "refs/remotes/origin/$ref_branch" "$ref_sha"
+                fi
+            done
+        fi
+        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
+            raw_cone=()
+            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
+                [ -n "$_cone_src" ] || continue
+                while IFS= read -r entry; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && raw_cone+=("$entry")
+                done <<<"$_cone_src"
+            done
+            cone=()
+            to_check=()
+            if [ "${#raw_cone[@]}" -gt 0 ]; then
+                for entry in "${raw_cone[@]}"; do
+                    case "$entry" in
+                        */.enact-direct-files)
+                            cone+=("$entry")
+                            ;;
+                        *)
+                            to_check+=("$entry")
+                            ;;
+                    esac
+                done
+            fi
+            if [ "${#to_check[@]}" -gt 0 ]; then
+                idx=0
+                while IFS= read -r kind; do
+                    entry="${to_check[$idx]}"
+                    idx=$((idx + 1))
+                    if [ "$kind" = "blob" ]; then
+                        case "$entry" in
+                            */*) cone+=("${entry%/*}/.enact-direct-files") ;;
+                        esac
+                    else
+                        cone+=("$entry")
+                    fi
+                done < <(
+                    for entry in "${to_check[@]}"; do
+                        printf '%s:%s\n' "${target_sha:-$GITHUB_SHA}" "$entry"
+                    done | git cat-file --batch-check='%(objecttype)'
+                )
+            fi
+            if [ "${#cone[@]}" -gt 0 ]; then
+                git sparse-checkout set --cone "${cone[@]}"
+            fi
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            git checkout -q --force --detach "$target_sha"
+        else
+            case "${GITHUB_REF:-}" in
+                refs/heads/*) git checkout -q --force -B "${GITHUB_REF#refs/heads/}" "$target_sha" ;;
+                *) git checkout -q --force --detach "$target_sha" ;;
+            esac
+        fi
+        checked_commit=$(git rev-parse HEAD)
+        checked_tree=$(git rev-parse "HEAD^{tree}")
+        if [ "$checked_commit" != "$target_sha" ]; then
+            echo "::error::host checkout commit mismatch: expected $target_sha, got $checked_commit" >&2
+            exit 1
+        fi
+        echo "Checked out $checked_commit (tree $checked_tree) through the host mirror"
+      env:
+        ENACT_CONTROL_CHECKOUT_SHA: ${{ inputs.control_checkout_sha }}
+        ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
+        ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_SPARSE_CONE: |-
+          .enact
+          cue.mod
+          .github
+          bin
+          enve.cue
+          enve.lock
+          helpers
+          patches
+          scripts
+          package.json
+          pnpm-lock.yaml
+          pnpm-workspace.yaml
+          turbo.json
+          tsconfig.json
+          tsconfig.configs.json
+          biome.jsonc
+          vitest.workspace.ts
+          .prettierrc.js
+          .prettierignore
+          .boundaries-baseline.json
+          packages/@n8n/eslint-plugin-community-nodes
+          packages/@n8n/module-cli
+          packages/@n8n/typescript-config
+          packages/@n8n/agents
+          packages/@n8n/ai-utilities
+          packages/@n8n/api-types
+          packages/@n8n/backend-common
+          packages/@n8n/backend-network
+          packages/@n8n/backend-test-utils/src/index.ts
+          packages/@n8n/client-oauth2
+          packages/@n8n/config
+          packages/@n8n/constants
+          packages/@n8n/decorators
+          packages/@n8n/di
+          packages/@n8n/errors
+          packages/@n8n/eslint-config
+          packages/@n8n/expression-runtime
+          packages/@n8n/inbound-auth
+          packages/@n8n/oxlint-config
+          packages/@n8n/permissions
+          packages/@n8n/tournament
+          packages/@n8n/utils
+          packages/@n8n/vitest-config
+          packages/frontend/@n8n/eslint-plugin-design-system
+          packages/nodes-base/nodes/ReadPdf/test/sample.pdf
+          packages/workflow
+          packages/@n8n/ai-node-sdk
+          packages/@n8n/ai-workflow-builder.ee
+          packages/@n8n/workflow-engine-check
+          packages/@n8n/workflow-sdk
+          packages/@n8n/app-sdk
+          packages/modules/apps/backend
+          .tbls.postgres.yml
+          .tbls.sqlite.yml
+          docs/generated
+          packages/@n8n/backend-services
+          packages/@n8n/backend-test-utils
+          packages/@n8n/blob-storage
+          packages/@n8n/db
+          packages/@n8n/telemetry
+          packages/@n8n/typeorm
+          packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+          packages/core
+          packages/quality/environments/containers
+          packages/modules/code-sandbox/backend
+          packages/@n8n/code-task-contract
+          packages/modules/data-table/backend
+          packages/modules/durable-leases/backend
+          packages/@n8n/leases
+          packages/modules/execution-ledger/backend
+          packages/modules/execution-limits/backend
+          packages/modules/insights/backend
+          packages/modules/mcp-servers/backend
+          packages/modules/quick-connect/backend
+          packages/modules/workflow-builder/backend
+          packages/frontend/@n8n/chat
+          packages/@n8n/stylelint-config
+          packages/frontend/@n8n/composables
+          packages/frontend/@n8n/design-system
+          packages/frontend/@n8n/frontend-constants
+          packages/frontend/@n8n/frontend-utils
+          packages/frontend/@n8n/i18n
+          packages/@n8n/chat-hub
+          packages/@n8n/cli
+          packages/quality/policy/code-health
+          packages
+          packages/quality/policy/rules-engine
+          packages/@n8n/code-runtime-js
+          packages/@n8n/codemirror-lang
+          packages/@n8n/codemirror-lang-sql
+          packages/@n8n/crdt
+          helpers/schema-check.sh
+          packages/quality/efficiency
+          .github/test-metrics/playwright.json
+          docker/images/runners/n8n-task-runners.json
+          packages/@n8n/codemirror-lang-html
+          packages/@n8n/engine
+          packages/@n8n/engine/package.json
+          packages/@n8n/hooks-api
+          packages/@n8n/imap
+          packages/@n8n/instance-ai
+          packages/@n8n/json-schema-to-zod
+          packages/@n8n/mcp-apps
+          packages/@n8n/mcp-browser
+          packages/@n8n/mcp-browser-extension/manifest.json
+          packages/@n8n/node-engine-compatibility
+          packages/@n8n/nodes-langchain
+          packages/@n8n/scheduler
+          packages/@n8n/syslog-client
+          packages/@n8n/task-runner
+          packages/@n8n/task-runner-python
+          packages/cli
+          packages/cli/src/modules/instance-ai/internal-messages.ts
+          packages/cli/src/modules/instance-ai/node-definition-resolver.ts
+          packages/cli/src/public-api/v1/openapi.yml
+          packages/cli/tsconfig.json
+          packages/frontend/@n8n/frontend-module-sdk
+          packages/frontend/@n8n/frontend-test-utils
+          packages/frontend/@n8n/frontend-vite-config
+          packages/frontend/@n8n/rest-api-client
+          packages/frontend/@n8n/stores
+          packages/frontend/@n8n/stores/src/shims.d.ts
+          packages/frontend/editor-ui
+          packages/modules/api-keys/frontend
+          packages/modules/apps/frontend
+          packages/modules/engine-v2/frontend
+          packages/modules/html-display-mode/frontend
+          packages/modules/inbox/frontend
+          packages/modules/insights/frontend
+          packages/modules/instance-registry/frontend
+          packages/modules/mcp-servers/frontend
+          packages/modules/mcp/frontend
+          packages/modules/otel/frontend
+          packages/modules/promotions/frontend
+          packages/modules/roles/frontend
+          packages/modules/self-healing/frontend
+          packages/modules/type-availability-policies/frontend
+          packages/nodes-base
+          packages/quality/testing/janitor
+          packages/quality/testing/playwright
+          packages/quality/testing/playwright/workflows
+          packages/quality/testing/test-impact
+          packages/quality/testing/engine-parity
+          packages/@n8n/extension-sdk
+          packages/@n8n/mcp-browser-extension
+          packages/cli/src/modules/modules.manifest.ts
+          packages/frontend/@n8n/frontend-vite-config/index.ts
+          packages/frontend/editor-ui/src/app/modules.manifest.ts
+          packages/quality/efficiency/scale/benchmark
+          packages/@n8n/n8n-node-codegen
+          packages/cli/src/public-api/v1
+          packages/@n8n/imap/package.json
+          packages/@n8n/imap/tsconfig.json
+          packages/@n8n/imap/tsconfig.build.json
+          packages/nodes-base/nodes/N8n/v2/overrides.ts
+          packages/@n8n/node-cli
+          packages/quality/efficiency/microbenchmarks
+          scripts/experimental/rig
+          packages/@n8n/scan-community-package
+          packages/frontend/@n8n/storybook
+          helpers/n8n-template-db.cjs
+          lefthook.yml
+          knip.ts
+          .code-health-baseline.json
+          agent-harness.lock.json
+          scripts/backend-module
+          scripts/codespace-preview
+          scripts/dev-metrics
+          scripts/instance-seeding
+          scripts/licenses
+          scripts/lint-parity
+          scripts/mutation-health
+          scripts/schema-telemetry
+          scripts/telemetry
+          helpers/vitest-runner.sh
+          helpers/lint-runner.sh
+          helpers/typecheck-runner.sh
+          helpers/repair-node-modules.sh
+          helpers/pnpm-store.sh
+          helpers/build-workspace-deps.sh
+          helpers/schema-docs-postgres.mjs
+          helpers/trace
+          packages/node-dev
+          helpers/playwright-runner.sh
+          helpers/playwright.enact.config.ts
+          helpers/editor-chunks.mjs
+          helpers/pw-spec-env.mjs
+          helpers/n8n-ready.mjs
+          helpers/native-proxy.mjs
+          helpers/pw-capability.mjs
+          .enact/ci.cue
+    - name: Checkout Repository (sparse)
+      id: sparse_checkout
+      if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
+      run: |
+        set -euo pipefail
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        target_sha="$GITHUB_SHA"
+        scored_control=0
+        if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${ENACT_CONTROL_PIN_REQUIRED:-}" = "true" ]; then
+            scored_control=1
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            if [ "$scored_control" -ne 1 ]; then
+                echo "::error::control_checkout_sha override is refused outside scored-control workflow_dispatch (control_pin_required=true)" >&2
+                exit 1
+            fi
+            case "$ENACT_CONTROL_CHECKOUT_SHA" in
+                *[!0-9a-fA-F]*)
+                    echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                    exit 1
+                    ;;
+            esac
+            if [ "${#ENACT_CONTROL_CHECKOUT_SHA}" -ne 40 ]; then
+                echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                exit 1
+            fi
+            target_sha="$ENACT_CONTROL_CHECKOUT_SHA"
+        elif [ "$scored_control" -eq 1 ]; then
+            echo "::error::scored-control dispatch requires non-empty control_checkout_sha" >&2
+            exit 1
+        fi
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0=safe.directory
+        export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+        header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$ENACT_GIT_TOKEN" | base64 | tr -d '\n')"
+        cd "$GITHUB_WORKSPACE"
+        # shellcheck disable=SC2015
+        find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+        git init -q .
+        git remote add origin "$url"
+        git config --local "http.$GITHUB_SERVER_URL/.extraheader" "$header"
+        git config --local protocol.version 2
+        git config --local fetch.parallel 0
+        git config --local checkout.workers 0
+        git config --local index.threads 0
+        git config --local advice.detachedHead false
+        git config --local gc.auto 0
+        cone=()
+        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
+            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
+                [ -n "$_cone_src" ] || continue
+                while IFS= read -r entry; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && cone+=("$entry")
+                done <<<"$_cone_src"
+            done
+        fi
+        depth="${ENACT_FETCH_DEPTH:-1}"
+        fetch_args=(--no-tags --no-recurse-submodules)
+        if [ "$depth" != "0" ]; then
+            fetch_args+=("--depth=$depth")
+        fi
+        narrow_cone=0
+        if [ "${#cone[@]}" -gt 0 ] && [ "${#cone[@]}" -le 8 ]; then
+            narrow_cone=1
+            for entry in "${cone[@]}"; do
+                case "$entry" in
+                    . | ./ | .. | ../*)
+                        narrow_cone=0
+                        break
+                        ;;
+                    .* | cue.mod | cue.mod/* | bin | bin/* | */*)
+                        ;;
+                    *)
+                        narrow_cone=0
+                        break
+                        ;;
+                esac
+            done
+        fi
+        if [ "$narrow_cone" = 1 ]; then
+            fetch_args+=(--filter=blob:none)
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            git fetch -q "${fetch_args[@]}" origin "$target_sha"
+        else
+            git fetch -q "${fetch_args[@]}" origin "$target_sha" 2>/dev/null \
+                || git fetch -q "${fetch_args[@]}" origin "$GITHUB_REF"
+        fi
+        if [ "${#cone[@]}" -gt 0 ]; then
+            normalized=()
+            for entry in "${cone[@]}"; do
+                case "$entry" in
+                    */.enact-direct-files)
+                        normalized+=("$entry")
+                        ;;
+                    *)
+                        kind=$(git cat-file -t "$target_sha:$entry" 2>/dev/null || true)
+                        if [ "$kind" = "blob" ]; then
+                            case "$entry" in
+                                */*) normalized+=("${entry%/*}/.enact-direct-files") ;;
+                            esac
+                        else
+                            normalized+=("$entry")
+                        fi
+                        ;;
+                esac
+            done
+            if [ "${#normalized[@]}" -gt 0 ]; then
+                git sparse-checkout set --cone "${normalized[@]}"
+            fi
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            git checkout -q --force --detach "$target_sha"
+        else
+            case "$GITHUB_REF" in
+                refs/heads/*) git checkout -q --force -B "${GITHUB_REF#refs/heads/}" "$target_sha" ;;
+                *) git checkout -q --force --detach "$target_sha" ;;
+            esac
+        fi
+        checked_commit=$(git rev-parse HEAD)
+        checked_tree=$(git rev-parse "HEAD^{tree}")
+        if [ "$checked_commit" != "$target_sha" ]; then
+            echo "::error::shallow sparse checkout commit mismatch: expected $target_sha, got $checked_commit" >&2
+            exit 1
+        fi
+        echo "Checked out $checked_commit (tree $checked_tree) (shallow sparse)"
+      env:
+        ENACT_CONTROL_CHECKOUT_SHA: ${{ inputs.control_checkout_sha }}
+        ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
+        ENACT_FETCH_DEPTH: "1"
+        ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_SPARSE_CONE: |-
+          .enact
+          cue.mod
+          .github
+          bin
+          enve.cue
+          enve.lock
+          helpers
+          patches
+          scripts
+          package.json
+          pnpm-lock.yaml
+          pnpm-workspace.yaml
+          turbo.json
+          tsconfig.json
+          tsconfig.configs.json
+          biome.jsonc
+          vitest.workspace.ts
+          .prettierrc.js
+          .prettierignore
+          .boundaries-baseline.json
+          packages/@n8n/eslint-plugin-community-nodes
+          packages/@n8n/module-cli
+          packages/@n8n/typescript-config
+          packages/@n8n/agents
+          packages/@n8n/ai-utilities
+          packages/@n8n/api-types
+          packages/@n8n/backend-common
+          packages/@n8n/backend-network
+          packages/@n8n/backend-test-utils/src/index.ts
+          packages/@n8n/client-oauth2
+          packages/@n8n/config
+          packages/@n8n/constants
+          packages/@n8n/decorators
+          packages/@n8n/di
+          packages/@n8n/errors
+          packages/@n8n/eslint-config
+          packages/@n8n/expression-runtime
+          packages/@n8n/inbound-auth
+          packages/@n8n/oxlint-config
+          packages/@n8n/permissions
+          packages/@n8n/tournament
+          packages/@n8n/utils
+          packages/@n8n/vitest-config
+          packages/frontend/@n8n/eslint-plugin-design-system
+          packages/nodes-base/nodes/ReadPdf/test/sample.pdf
+          packages/workflow
+          packages/@n8n/ai-node-sdk
+          packages/@n8n/ai-workflow-builder.ee
+          packages/@n8n/workflow-engine-check
+          packages/@n8n/workflow-sdk
+          packages/@n8n/app-sdk
+          packages/modules/apps/backend
+          .tbls.postgres.yml
+          .tbls.sqlite.yml
+          docs/generated
+          packages/@n8n/backend-services
+          packages/@n8n/backend-test-utils
+          packages/@n8n/blob-storage
+          packages/@n8n/db
+          packages/@n8n/telemetry
+          packages/@n8n/typeorm
+          packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+          packages/core
+          packages/quality/environments/containers
+          packages/modules/code-sandbox/backend
+          packages/@n8n/code-task-contract
+          packages/modules/data-table/backend
+          packages/modules/durable-leases/backend
+          packages/@n8n/leases
+          packages/modules/execution-ledger/backend
+          packages/modules/execution-limits/backend
+          packages/modules/insights/backend
+          packages/modules/mcp-servers/backend
+          packages/modules/quick-connect/backend
+          packages/modules/workflow-builder/backend
+          packages/frontend/@n8n/chat
+          packages/@n8n/stylelint-config
+          packages/frontend/@n8n/composables
+          packages/frontend/@n8n/design-system
+          packages/frontend/@n8n/frontend-constants
+          packages/frontend/@n8n/frontend-utils
+          packages/frontend/@n8n/i18n
+          packages/@n8n/chat-hub
+          packages/@n8n/cli
+          packages/quality/policy/code-health
+          packages
+          packages/quality/policy/rules-engine
+          packages/@n8n/code-runtime-js
+          packages/@n8n/codemirror-lang
+          packages/@n8n/codemirror-lang-sql
+          packages/@n8n/crdt
+          helpers/schema-check.sh
+          packages/quality/efficiency
+          .github/test-metrics/playwright.json
+          docker/images/runners/n8n-task-runners.json
+          packages/@n8n/codemirror-lang-html
+          packages/@n8n/engine
+          packages/@n8n/engine/package.json
+          packages/@n8n/hooks-api
+          packages/@n8n/imap
+          packages/@n8n/instance-ai
+          packages/@n8n/json-schema-to-zod
+          packages/@n8n/mcp-apps
+          packages/@n8n/mcp-browser
+          packages/@n8n/mcp-browser-extension/manifest.json
+          packages/@n8n/node-engine-compatibility
+          packages/@n8n/nodes-langchain
+          packages/@n8n/scheduler
+          packages/@n8n/syslog-client
+          packages/@n8n/task-runner
+          packages/@n8n/task-runner-python
+          packages/cli
+          packages/cli/src/modules/instance-ai/internal-messages.ts
+          packages/cli/src/modules/instance-ai/node-definition-resolver.ts
+          packages/cli/src/public-api/v1/openapi.yml
+          packages/cli/tsconfig.json
+          packages/frontend/@n8n/frontend-module-sdk
+          packages/frontend/@n8n/frontend-test-utils
+          packages/frontend/@n8n/frontend-vite-config
+          packages/frontend/@n8n/rest-api-client
+          packages/frontend/@n8n/stores
+          packages/frontend/@n8n/stores/src/shims.d.ts
+          packages/frontend/editor-ui
+          packages/modules/api-keys/frontend
+          packages/modules/apps/frontend
+          packages/modules/engine-v2/frontend
+          packages/modules/html-display-mode/frontend
+          packages/modules/inbox/frontend
+          packages/modules/insights/frontend
+          packages/modules/instance-registry/frontend
+          packages/modules/mcp-servers/frontend
+          packages/modules/mcp/frontend
+          packages/modules/otel/frontend
+          packages/modules/promotions/frontend
+          packages/modules/roles/frontend
+          packages/modules/self-healing/frontend
+          packages/modules/type-availability-policies/frontend
+          packages/nodes-base
+          packages/quality/testing/janitor
+          packages/quality/testing/playwright
+          packages/quality/testing/playwright/workflows
+          packages/quality/testing/test-impact
+          packages/quality/testing/engine-parity
+          packages/@n8n/extension-sdk
+          packages/@n8n/mcp-browser-extension
+          packages/cli/src/modules/modules.manifest.ts
+          packages/frontend/@n8n/frontend-vite-config/index.ts
+          packages/frontend/editor-ui/src/app/modules.manifest.ts
+          packages/quality/efficiency/scale/benchmark
+          packages/@n8n/n8n-node-codegen
+          packages/cli/src/public-api/v1
+          packages/@n8n/imap/package.json
+          packages/@n8n/imap/tsconfig.json
+          packages/@n8n/imap/tsconfig.build.json
+          packages/nodes-base/nodes/N8n/v2/overrides.ts
+          packages/@n8n/node-cli
+          packages/quality/efficiency/microbenchmarks
+          scripts/experimental/rig
+          packages/@n8n/scan-community-package
+          packages/frontend/@n8n/storybook
+          helpers/n8n-template-db.cjs
+          lefthook.yml
+          knip.ts
+          .code-health-baseline.json
+          agent-harness.lock.json
+          scripts/backend-module
+          scripts/codespace-preview
+          scripts/dev-metrics
+          scripts/instance-seeding
+          scripts/licenses
+          scripts/lint-parity
+          scripts/mutation-health
+          scripts/schema-telemetry
+          scripts/telemetry
+          helpers/vitest-runner.sh
+          helpers/lint-runner.sh
+          helpers/typecheck-runner.sh
+          helpers/repair-node-modules.sh
+          helpers/pnpm-store.sh
+          helpers/build-workspace-deps.sh
+          helpers/schema-docs-postgres.mjs
+          helpers/trace
+          packages/node-dev
+          helpers/playwright-runner.sh
+          helpers/playwright.enact.config.ts
+          helpers/editor-chunks.mjs
+          helpers/pw-spec-env.mjs
+          helpers/n8n-ready.mjs
+          helpers/native-proxy.mjs
+          helpers/pw-capability.mjs
+          .enact/ci.cue
+    - name: Fetch enact & enve
+      timeout-minutes: 5
+      run: |
+        set -euo pipefail
+        arch=$(uname -m)
+        case "$arch" in
+          x86_64|aarch64) ;;
+          arm64) arch=aarch64 ;;
+          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        esac
+        mkdir -p "bin/linux-${arch}"
+        base="https://github.com/tonky/n8n/releases/download/enact-bin-c139e9261c9480ef"
+        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
+        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
+        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
+        _enact_fetch_rc=0
+        wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+        wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+        wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+        [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
+    - name: Install committed enact & enve builds
+      run: |
+        P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
+        E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+        [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+        [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+        chmod +x "$E" 2>/dev/null || true
+        "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+        "$E" ci install-binaries
+    - name: Ensure enve & enact CLI on PATH
+      id: setup-runner
+      run: enact ci setup-runner
+    - parallel:
+      - name: Restore Node dependency cache
+        id: node_l1_cache
+        if: ${{ steps.runner_caches.outputs.host == '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ runner.os }}-${{ runner.arch }}-node-v4-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'pnpm-workspace.yaml') }}
+          path: |-
+            .enact/state/pnpm-store
+            .enact/state/pnpm-cache
+            node_modules/.cache
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-node-v4-
+    - name: Record Restored Package Caches
+      if: steps.runner_caches.outputs.host == '' && steps.node_l1_cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+      continue-on-error: true
+      run: enact ci cache-delta record
+      env:
+        ENACT_CACHE_DELTA: |-
+          node_l1_cache .enact/state/pnpm-store
+          node_l1_cache .enact/state/pnpm-cache
+          node_l1_cache node_modules/.cache
+        ENACT_CACHE_HITS: node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
+    - name: Pull Dependencies via enve
+      if: ${{ steps.node_l1_cache.outputs.cache-hit != 'true' }}
+      run: enact ci deps pull --remote signed
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
+        AWS_REGION: auto
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
+        ENACT_ENVIRONMENT_DIRS: "[\"packages/@n8n/agents\",\"packages/@n8n/ai-utilities\",\"packages/@n8n/ai-workflow-builder.ee\",\"packages/@n8n/api-types\",\"packages/@n8n/app-sdk\",\"packages/@n8n/backend-common\",\"packages/@n8n/backend-network\",\"packages/@n8n/backend-services\",\"packages/@n8n/blob-storage\",\"packages/@n8n/chat-hub\",\"packages/@n8n/cli\",\"packages/@n8n/client-oauth2\",\"packages/@n8n/code-runtime-js\",\"packages/@n8n/code-task-contract\",\"packages/@n8n/codemirror-lang\",\"packages/@n8n/codemirror-lang-sql\",\"packages/@n8n/config\",\"packages/@n8n/crdt\",\"packages/@n8n/db\",\"packages/@n8n/decorators\",\"packages/@n8n/di\",\"packages/@n8n/engine\",\"packages/@n8n/errors\",\"packages/@n8n/eslint-config\",\"packages/@n8n/eslint-plugin-community-nodes\",\"packages/@n8n/expression-runtime\",\"packages/@n8n/imap\",\"packages/@n8n/inbound-auth\",\"packages/@n8n/instance-ai\",\"packages/@n8n/json-schema-to-zod\",\"packages/@n8n/leases\",\"packages/@n8n/mcp-apps\",\"packages/@n8n/mcp-browser\",\"packages/@n8n/mcp-browser-extension\",\"packages/@n8n/module-cli\",\"packages/@n8n/n8n-node-codegen\",\"packages/@n8n/node-cli\",\"packages/@n8n/node-engine-compatibility\",\"packages/@n8n/nodes-langchain\",\"packages/@n8n/permissions\",\"packages/@n8n/scan-community-package\",\"packages/@n8n/scheduler\",\"packages/@n8n/stylelint-config\",\"packages/@n8n/syslog-client\",\"packages/@n8n/task-runner\",\"packages/@n8n/task-runner-python\",\"packages/@n8n/telemetry\",\"packages/@n8n/tournament\",\"packages/@n8n/utils\",\"packages/@n8n/vitest-config\",\"packages/@n8n/workflow-engine-check\",\"packages/@n8n/workflow-sdk\",\"packages/cli\",\"packages/core\",\"packages/frontend/@n8n/chat\",\"packages/frontend/@n8n/composables\",\"packages/frontend/@n8n/design-system\",\"packages/frontend/@n8n/eslint-plugin-design-system\",\"packages/frontend/@n8n/frontend-constants\",\"packages/frontend/@n8n/frontend-module-sdk\",\"packages/frontend/@n8n/frontend-test-utils\",\"packages/frontend/@n8n/frontend-utils\",\"packages/frontend/@n8n/i18n\",\"packages/frontend/@n8n/rest-api-client\",\"packages/frontend/@n8n/stores\",\"packages/frontend/editor-ui\",\"packages/modules/api-keys/frontend\",\"packages/modules/apps/backend\",\"packages/modules/apps/frontend\",\"packages/modules/code-sandbox/backend\",\"packages/modules/data-table/backend\",\"packages/modules/durable-leases/backend\",\"packages/modules/engine-v2/frontend\",\"packages/modules/execution-ledger/backend\",\"packages/modules/execution-limits/backend\",\"packages/modules/html-display-mode/frontend\",\"packages/modules/inbox/frontend\",\"packages/modules/insights/backend\",\"packages/modules/insights/frontend\",\"packages/modules/instance-registry/frontend\",\"packages/modules/mcp-servers/backend\",\"packages/modules/mcp-servers/frontend\",\"packages/modules/mcp/frontend\",\"packages/modules/otel/frontend\",\"packages/modules/promotions/frontend\",\"packages/modules/quick-connect/backend\",\"packages/modules/roles/frontend\",\"packages/modules/self-healing/frontend\",\"packages/modules/type-availability-policies/frontend\",\"packages/modules/workflow-builder/backend\",\"packages/node-dev\",\"packages/nodes-base\",\"packages/quality/environments/containers\",\"packages/quality/policy/code-health\",\"packages/quality/policy/rules-engine\",\"packages/quality/testing/engine-parity\",\"packages/quality/testing/janitor\",\"packages/quality/testing/test-impact\",\"packages/workflow\",\"scripts/experimental/rig\"]"
+        ENACT_ENVIRONMENT_FILES: "[\".enact/environments/browser/enve.cue\",\".enact/environments/checks/enve.cue\"]"
+        ENACT_JOB_SERVICES: kafka,mysql,postgres,proxy,redis
+        ENACT_PREPARE_ENVIRONMENT_FILES: "[\".enact/environments/checks/enve.cue\"]"
+        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
+        ENVE_CACHE_CONCURRENCY: "16"
+    - name: Check enve Stores into the Host Cache
+      if: ${{ steps.runner_caches.outputs.host != '' && steps.node_l1_cache.outputs.cache-hit != 'true' }}
+      run: enact ci check-store
+    - name: Install Project Dependencies
+      if: ${{ steps.node_l1_cache.outputs.cache-hit != 'true' }}
+      run: enact ci deps install node --manager pnpm
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        ENACT_ENVIRONMENT_FILE: .enact/environments/checks/enve.cue
+        GITHUB_TOKEN: ""
+        npm_config_build_from_source: "false"
+    - name: Check Package Caches for New Entries
+      id: cache_delta
+      if: ${{ !cancelled() && steps.runner_caches.outputs.host == '' && steps.node_l1_cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request' }}
+      continue-on-error: true
+      run: enact ci cache-delta check
+      env:
+        ENACT_CACHE_DELTA: |-
+          node_l1_cache .enact/state/pnpm-store
+          node_l1_cache .enact/state/pnpm-cache
+          node_l1_cache node_modules/.cache
+        ENACT_CACHE_HITS: node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
+    - parallel:
+      - name: Save Node dependency cache
+        if: (github.event_name != 'pull_request' && steps.cache_delta.outputs.node_l1_cache == 'true' && steps.runner_caches.outputs.host == '') && github.event_name != 'pull_request' && steps.node_l1_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.node_l1_cache.outputs.cache-primary-key }}
+          path: |-
+            .enact/state/pnpm-store
+            .enact/state/pnpm-cache
+            node_modules/.cache
