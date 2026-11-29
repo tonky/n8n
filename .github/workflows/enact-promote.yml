@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
-      ENACT_BIN_TAG: enact-bin-c139e9261c9480ef
-      ENACT_BIN_SHA256: f63a1609f278b4e3111960a114c4204272191e0711860b24f252ce3ba53ce87e
-      ENACT_WORKFLOW_SHA256: sha256:9377adbcb9f8cfa19084e93841b74838090c0c1ca6053f6cf3439161c44937fb
+      ENACT_BIN_TAG: enact-bin-7bf3b4dff3a4409e
+      ENACT_BIN_SHA256: 0c053beba6837aad0892bc85c0b357cdb88e92f8be8897c57fa157799159d02c
+      ENACT_WORKFLOW_SHA256: sha256:23013e496cbd6b069a027cc83fccaf8c145dbc9f890bb693cec59659b878ce59
     steps:
       - name: Fetch and verify enact binary
         timeout-minutes: 5
@@ -57,8 +57,8 @@ jobs:
               --jq '[.[] | select(.merged_at != null)] | first | .head.sha // empty')
           fi
           if [ -z "$pr_head_sha" ]; then
-            echo "::error::enact-promote: cannot resolve merged PR head SHA for ${GITHUB_SHA}" >&2
-            exit 1
+            echo "enact-promote: no merged PR head SHA for ${GITHUB_SHA}; deferring bootstrap disposition check to promote-pr --allow-bootstrap-no-pr"
+            exit 0
           fi
 
           runs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${pr_head_sha}&event=pull_request&status=completed&per_page=100")
@@ -137,4 +137,5 @@ jobs:
             --repo "${{ github.repository }}" \
             --workflow-path .github/workflows/enact-ci.yml \
             --workflow-sha256 "${ENACT_WORKFLOW_SHA256}" \
+            --allow-bootstrap-no-pr \
             --gate-attestation "${RUNNER_TEMP}/enact-gate-attestation.json"

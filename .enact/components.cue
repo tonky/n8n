@@ -240,7 +240,7 @@ pipeline: schema.#Pipeline & {
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
-				"enve.cue", "enve.lock", "ENACT.md", ".enact/**", "cue.mod", "bin/**", ".github/workflows/**",
+				"enve.cue", "enve.lock", "ENACT.md", ".enact/**", "cue.mod", "bin/**", ".github/CODEOWNERS", ".github/workflows/**",
 				".githooks/**", ".gitignore", ".gitattributes", ".editorconfig",
 			]
 			depends_on:      []
@@ -739,6 +739,7 @@ pipeline: schema.#Pipeline & {
 					tests: [for s in [
 						"auth/token-exchange", "settings/log-streaming/log-streaming", "settings/log-streaming/log-streaming-delivery", "workflow-reviews/required-approval", "workflow-reviews/review-round-trip",
 						"type-availability-policies/credential-type-policy", "type-availability-policies/credential-type-policy-worker",
+						"type-availability-policies/instance-policy-bulk", "type-availability-policies/instance-policy-focus",
 						"type-availability-policies/node-type-policy",
 					] {P.dir + "/tests/e2e/" + s + ".spec.ts"}]
 					reason: "@licensed specs whose module starts only with an enterprise license (upstream's N8N_LICENSE_CERT/N8N_LICENSE_ACTIVATION_KEY secrets; its fork PRs run --grep-invert=@licensed): enableFeature can't start it later"
