@@ -467,3 +467,5 @@ describe('Utils', () => {
 		});
 	});
 });
+
+// Day 1C narrow leaf canary for @n8n/crdt (enact-bin-7bf3b4dff3a4409e).
