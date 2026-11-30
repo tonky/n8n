@@ -57,6 +57,7 @@ describe('AddInstallIdIndexToDeploymentKey migration', () => {
 	});
 
 	afterAll(async () => {
+		await withContext(async (context) => await context.queryRunner.clearDatabase());
 		await Container.get(DbConnection).close();
 	});
 

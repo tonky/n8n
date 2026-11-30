@@ -1426,6 +1426,7 @@ describe('chatHub', () => {
 					);
 
 					// Mock the execution to return lastNode output
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -1471,7 +1472,7 @@ describe('chatHub', () => {
 						};
 
 						// Update execution and trigger watcher
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'success',
 								data: runData.data,
@@ -1486,7 +1487,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -1509,6 +1510,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -1565,6 +1572,7 @@ describe('chatHub', () => {
 					);
 
 					// Mock the execution to return an error
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -1591,7 +1599,7 @@ describe('chatHub', () => {
 						};
 
 						// Update execution and trigger watcher
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'error',
 								data: runData.data,
@@ -1606,7 +1614,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -1629,6 +1637,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -1681,6 +1695,7 @@ describe('chatHub', () => {
 					);
 
 					// Mock the execution to return text field instead of output
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -1725,7 +1740,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'success',
 								data: runData.data,
@@ -1740,7 +1755,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -1763,6 +1778,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -1821,6 +1842,7 @@ describe('chatHub', () => {
 					let capturedWorkflowData: IWorkflowBase;
 
 					// Mock initial execution - returns waiting status
+					let triggerInitialCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -1868,7 +1890,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerInitialCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'waiting',
 								data: runData.data,
@@ -1883,13 +1905,14 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: false,
 							});
-						});
+						};
 
 						return { executionId };
 					});
 
 					// Mock ChatExecutionManager.runWorkflow for the resume - updates to success
 					const executionManager = Container.get(ChatExecutionManager);
+					let triggerResumeCompletion: (() => Promise<void>) | undefined;
 					vi.spyOn(executionManager, 'runWorkflow').mockImplementationOnce(async () => {
 						const runData: IRun = {
 							finished: true,
@@ -1926,7 +1949,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerResumeCompletion = async () => {
 							await executionRepository.updateExistingExecution(capturedExecutionId, {
 								status: 'success',
 								data: runData.data,
@@ -1941,7 +1964,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 					});
 
 					await chatHubService.sendHumanMessage(
@@ -1962,6 +1985,18 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerInitialCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerInitialCompletion!();
+					await retryUntil(async () => {
+						expect(triggerResumeCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerResumeCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -2017,6 +2052,7 @@ describe('chatHub', () => {
 					);
 
 					// Mock execution - returns waiting status
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2062,7 +2098,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'waiting',
 								data: runData.data,
@@ -2077,7 +2113,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: false,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2100,6 +2136,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -2158,6 +2200,7 @@ describe('chatHub', () => {
 					let capturedWorkflowData: IWorkflowBase;
 
 					// First message: workflow goes into waiting state
+					let triggerInitialCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2205,7 +2248,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerInitialCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'waiting',
 								data: runData.data,
@@ -2220,7 +2263,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: false,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2244,6 +2287,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerInitialCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerInitialCompletion!();
 
 					// Wait for the first message to be processed and AI to be in waiting state
 					const initialMessages = await retryUntil(async () => {
@@ -2262,6 +2311,7 @@ describe('chatHub', () => {
 					// chat-resume-node-types.integration.test.ts. Here the parked node is a
 					// legitimate chat node, so treat it as resumable.
 					vi.spyOn(executionManager, 'canResumeOverChat').mockReturnValue(true);
+					let triggerResumeCompletion: (() => Promise<void>) | undefined;
 					const runWorkflowSpy = vi
 						.spyOn(executionManager, 'runWorkflow')
 						.mockImplementationOnce(async () => {
@@ -2300,7 +2350,7 @@ describe('chatHub', () => {
 								}),
 							};
 
-							setTimeout(async () => {
+							triggerResumeCompletion = async () => {
 								await executionRepository.updateExistingExecution(capturedExecutionId, {
 									status: 'success',
 									data: runData.data,
@@ -2315,7 +2365,7 @@ describe('chatHub', () => {
 									executedInThisProcess: true,
 									endedByThisSave: true,
 								});
-							});
+							};
 						});
 
 					// Send second message (HITL) - this should resume the waiting execution
@@ -2338,6 +2388,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerResumeCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerResumeCompletion!();
 
 					// Wait for the resumed execution to complete
 					const finalMessages = await retryUntil(async () => {
@@ -2417,6 +2473,7 @@ describe('chatHub', () => {
 					);
 
 					// First message: workflow goes into waiting state
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2453,7 +2510,7 @@ describe('chatHub', () => {
 							}),
 						};
 
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'waiting',
 								data: runData.data,
@@ -2468,7 +2525,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: false,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2487,6 +2544,12 @@ describe('chatHub', () => {
 						},
 						{ authToken: 'authtoken', method: 'POST', endpoint: '/api/chat/message' },
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const initialMessages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -2618,6 +2681,7 @@ describe('chatHub', () => {
 						member,
 					);
 
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2664,7 +2728,7 @@ describe('chatHub', () => {
 						};
 
 						// Trigger watcher service after updating execution
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'waiting',
 								data: runData.data,
@@ -2679,7 +2743,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: false,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2702,6 +2766,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -2756,6 +2826,7 @@ describe('chatHub', () => {
 						member,
 					);
 
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2801,7 +2872,7 @@ describe('chatHub', () => {
 						};
 
 						// Trigger watcher service after updating execution
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'success',
 								data: runData.data,
@@ -2816,7 +2887,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2839,6 +2910,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -2893,6 +2970,7 @@ describe('chatHub', () => {
 						member,
 					);
 
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -2919,7 +2997,7 @@ describe('chatHub', () => {
 						};
 
 						// Trigger watcher service after updating execution
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'error',
 								data: runData.data,
@@ -2934,7 +3012,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -2957,6 +3035,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					const messages = await retryUntil(async () => {
 						const messages = await messagesRepository.getManyBySessionId(sessionId);
@@ -3011,6 +3095,7 @@ describe('chatHub', () => {
 						member,
 					);
 
+					let triggerCompletion: (() => Promise<void>) | undefined;
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
 						const executionId = await executionPersistence.create({
 							finished: false,
@@ -3037,7 +3122,7 @@ describe('chatHub', () => {
 						};
 
 						// Trigger watcher service with error status
-						setTimeout(async () => {
+						triggerCompletion = async () => {
 							await executionRepository.updateExistingExecution(executionId, {
 								status: 'error',
 								data: runData.data,
@@ -3052,7 +3137,7 @@ describe('chatHub', () => {
 								executedInThisProcess: true,
 								endedByThisSave: true,
 							});
-						});
+						};
 
 						return { executionId };
 					});
@@ -3075,6 +3160,12 @@ describe('chatHub', () => {
 							endpoint: '/api/chat/message',
 						},
 					);
+					await retryUntil(async () => {
+						expect(triggerCompletion).toBeDefined();
+						const msgs = await messagesRepository.getManyBySessionId(sessionId);
+						expect(msgs.some((m) => m.type === 'ai' && m.status === 'running')).toBe(true);
+					});
+					await triggerCompletion!();
 
 					// Wait for the error to be processed
 					const messages = await retryUntil(async () => {
