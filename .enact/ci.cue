@@ -53,18 +53,18 @@ pipeline: schema.#Pipeline & {
 				case "$(uname -m)" in
 				  aarch64|arm64)
 				    P=linux-aarch64
-				    S_enact="924045aa961b11f26dcd5c790a01f4b7ff494ca7196885ce5714365046138378"
+				    S_enact="64232140c0b0aaff15beb0fe715e980b24662cc540c63dd1f7e6825db53a1247"
 				    S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
 				    S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
 				    ;;
 				  *)
 				    P=linux-x86_64
-				    S_enact="7a3cca315296404b8a869e91afbcb767c4d82113f09be765163f85025627d702"
+				    S_enact="4a84b09aadc6862d9cf5626c206a8fd4b6694fa734c06b81203441dd1ab691b7"
 				    S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
 				    S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
 				    ;;
 				esac
-				tag="enact-bin-8250d834fca62d0a"
+				tag="enact-bin-ccda733e000f2a8d"
 				base="https://github.com/tonky/n8n/releases/download/$tag"
 				dest="${ENACT_BINARIES_DIR:?}/$P"
 				mkdir -p "$dest"
