@@ -5,45 +5,52 @@ import { estimateObservationTokens } from '../model/model-token-counter';
 import { guardToolResultForModel, MAX_MODEL_TOOL_RESULT_TOKENS } from '../tools/tool-result-guard';
 
 describe('guardToolResultForModel', () => {
-	it('offloads a large uninterrupted result while yielding to the event loop', async () => {
-		const filesystem = new InMemoryFilesystem();
-		const writeFile = vi.spyOn(filesystem, 'writeFile');
-		const output = 'x'.repeat(400_000);
-		const serialized = JSON.stringify(output);
-		// Load the tokenizer first so its dynamic import cannot count as a yield.
-		await estimateObservationTokens('warm up');
-		let yielded = false;
-		const immediate = setImmediate(() => {
-			yielded = true;
-		});
+	const offloadTimeoutMs =
+		process.env.ENACT_NODE_COVERAGE_DIR || process.env.ENACT_ATTRIBUTION_FILE ? 60_000 : 15_000;
 
-		try {
-			const guarded = await guardToolResultForModel(output, undefined, {
-				filesystem,
-				runId: 'run-1',
-				toolCallId: 'tc-1',
+	it(
+		'offloads a large uninterrupted result while yielding to the event loop',
+		async () => {
+			const filesystem = new InMemoryFilesystem();
+			const writeFile = vi.spyOn(filesystem, 'writeFile');
+			const output = 'x'.repeat(400_000);
+			const serialized = JSON.stringify(output);
+			// Load the tokenizer first so its dynamic import cannot count as a yield.
+			await estimateObservationTokens('warm up');
+			let yielded = false;
+			const immediate = setImmediate(() => {
+				yielded = true;
 			});
 
-			expect(yielded).toBe(true);
-			expect(guarded).toMatchObject({
-				truncated: false,
-				offloaded: true,
-				historyOutput: { _offloaded: true, originalCharCount: serialized.length },
-			});
-			expect(guarded.wireOutput).toEqual(guarded.historyOutput);
-			const envelope = guarded.historyOutput as { path: string; estimatedTokenCount: number };
-			expect(filesystem.getFileContent(envelope.path)).toBe(serialized);
-			expect(envelope.estimatedTokenCount).toBeGreaterThan(MAX_MODEL_TOOL_RESULT_TOKENS);
-			expect(envelope.estimatedTokenCount).toBeLessThan(Buffer.byteLength(serialized, 'utf8'));
-			expect(writeFile).toHaveBeenCalledExactlyOnceWith(
-				expect.any(String),
-				serialized,
-				expect.objectContaining({ recursive: true, overwrite: true }),
-			);
-		} finally {
-			clearImmediate(immediate);
-		}
-	}, 15_000);
+			try {
+				const guarded = await guardToolResultForModel(output, undefined, {
+					filesystem,
+					runId: 'run-1',
+					toolCallId: 'tc-1',
+				});
+
+				expect(yielded).toBe(true);
+				expect(guarded).toMatchObject({
+					truncated: false,
+					offloaded: true,
+					historyOutput: { _offloaded: true, originalCharCount: serialized.length },
+				});
+				expect(guarded.wireOutput).toEqual(guarded.historyOutput);
+				const envelope = guarded.historyOutput as { path: string; estimatedTokenCount: number };
+				expect(filesystem.getFileContent(envelope.path)).toBe(serialized);
+				expect(envelope.estimatedTokenCount).toBeGreaterThan(MAX_MODEL_TOOL_RESULT_TOKENS);
+				expect(envelope.estimatedTokenCount).toBeLessThan(Buffer.byteLength(serialized, 'utf8'));
+				expect(writeFile).toHaveBeenCalledExactlyOnceWith(
+					expect.any(String),
+					serialized,
+					expect.objectContaining({ recursive: true, overwrite: true }),
+				);
+			} finally {
+				clearImmediate(immediate);
+			}
+		},
+		offloadTimeoutMs,
+	);
 
 	it.each(['é', '界', '😀', '"\\\n\u0000'])(
 		'keeps Unicode and JSON escapes within the truncation token budget: %j',
