@@ -145,28 +145,27 @@ pipeline: schema.#Pipeline & {
 					}
 				}
 			}
-			// Temporarily disabled while ibp8 is offline at BIOS; restore on 4-host re-gate (074/075/076).
-			// "standard": {
-			// 	labels:          ["self-hosted", "Linux", "X64", "tonky-ci"]
-			// 	host_id:         "ibp8"
-			// 	tier:            "dedicated"
-			// 	available:       1
-			// 	cost_per_min:    0.010
-			// 	timeout_minutes: 90
-			// 	pool: {
-			// 		cpus:      14
-			// 		memory_mb: 28672
-			// 		quantization: {
-			// 			label_prefix:       "tonky-ci"
-			// 			cpu_step:           1
-			// 			memory_step_mb:     1024
-			// 			runtime_reserve_mb: 2048
-			// 			min: {cpus: 1, memory_mb: 4096}
-			// 			max: {cpus: 6, memory_mb: 13312}
-			// 			control: {cpus: 2, memory_mb: 6144}
-			// 		}
-			// 	}
-			// }
+			"standard": {
+				labels:          ["self-hosted", "Linux", "X64", "tonky-ci"]
+				host_id:         "ibp8"
+				tier:            "dedicated"
+				available:       1
+				cost_per_min:    0.010
+				timeout_minutes: 90
+				pool: {
+					cpus:      14
+					memory_mb: 28672
+					quantization: {
+						label_prefix:       "tonky-ci"
+						cpu_step:           1
+						memory_step_mb:     1024
+						runtime_reserve_mb: 2048
+						min: {cpus: 1, memory_mb: 4096}
+						max: {cpus: 6, memory_mb: 13312}
+						control: {cpus: 2, memory_mb: 6144}
+					}
+				}
+			}
 			l7: {
 				// A second X64 host (16t, ~13 GiB free), up to 8c/8G allocations when idle.
 				// A gate lane holding l7 drains its dispatcher to zero.
