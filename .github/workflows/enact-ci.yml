@@ -578,18 +578,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="64232140c0b0aaff15beb0fe715e980b24662cc540c63dd1f7e6825db53a1247"
+            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
             S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="4a84b09aadc6862d9cf5626c206a8fd4b6694fa734c06b81203441dd1ab691b7"
+            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
             S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
             S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
             ;;
         esac
-        tag="enact-bin-ccda733e000f2a8d"
+        tag="enact-bin-0a47f420b3649433"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1075,18 +1075,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="64232140c0b0aaff15beb0fe715e980b24662cc540c63dd1f7e6825db53a1247"
+            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
             S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="4a84b09aadc6862d9cf5626c206a8fd4b6694fa734c06b81203441dd1ab691b7"
+            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
             S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
             S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
             ;;
         esac
-        tag="enact-bin-ccda733e000f2a8d"
+        tag="enact-bin-0a47f420b3649433"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1192,7 +1192,11 @@ jobs:
           stage_shards=$(printf '%s' "$expected_json" | jq -r --arg k "matrix" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__")' | paste -sd ',' -)
           if [ -n "$stage_shards" ]; then
             expected_shards="${expected_shards:+$expected_shards,}$stage_shards"
-            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "matrix" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | ($non_rec | any(. as $p | $s == $p or ($s | startswith($p + "-")))) | not)' | paste -sd ',' -)
+            packed_members_stage="${ENACT_GATE_PACKED_MEMBERS:-}"
+            [ -n "$packed_members_stage" ] || packed_members_stage='{}'
+            scope_recorders_stage="${ENACT_GATE_SCOPE_RECORDERS:-}"
+            [ -n "$scope_recorders_stage" ] || scope_recorders_stage='{}'
+            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "matrix" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" --argjson packed "$packed_members_stage" --argjson rec "$scope_recorders_stage" 'def is_nr($x): (([$non_rec[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1) > (([($rec | keys)[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1); (.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | (is_nr($s) or ((($packed[$s] // []) | length) > 0 and ($packed[$s] | all(is_nr(.))))) | not)' | paste -sd ',' -)
             if [ -n "$stage_recording_shards" ]; then
               expected_recording_shards="${expected_recording_shards:+$expected_recording_shards,}$stage_recording_shards"
             fi
@@ -1300,7 +1304,11 @@ jobs:
           stage_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__")' | paste -sd ',' -)
           if [ -n "$stage_shards" ]; then
             expected_shards="${expected_shards:+$expected_shards,}$stage_shards"
-            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | ($non_rec | any(. as $p | $s == $p or ($s | startswith($p + "-")))) | not)' | paste -sd ',' -)
+            packed_members_stage="${ENACT_GATE_PACKED_MEMBERS:-}"
+            [ -n "$packed_members_stage" ] || packed_members_stage='{}'
+            scope_recorders_stage="${ENACT_GATE_SCOPE_RECORDERS:-}"
+            [ -n "$scope_recorders_stage" ] || scope_recorders_stage='{}'
+            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" --argjson packed "$packed_members_stage" --argjson rec "$scope_recorders_stage" 'def is_nr($x): (([$non_rec[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1) > (([($rec | keys)[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1); (.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | (is_nr($s) or ((($packed[$s] // []) | length) > 0 and ($packed[$s] | all(is_nr(.))))) | not)' | paste -sd ',' -)
             if [ -n "$stage_recording_shards" ]; then
               expected_recording_shards="${expected_recording_shards:+$expected_recording_shards,}$stage_recording_shards"
             fi
@@ -1330,7 +1338,11 @@ jobs:
           stage_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build_playwright__build" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__")' | paste -sd ',' -)
           if [ -n "$stage_shards" ]; then
             expected_shards="${expected_shards:+$expected_shards,}$stage_shards"
-            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build_playwright__build" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" '(.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | ($non_rec | any(. as $p | $s == $p or ($s | startswith($p + "-")))) | not)' | paste -sd ',' -)
+            packed_members_stage="${ENACT_GATE_PACKED_MEMBERS:-}"
+            [ -n "$packed_members_stage" ] || packed_members_stage='{}'
+            scope_recorders_stage="${ENACT_GATE_SCOPE_RECORDERS:-}"
+            [ -n "$scope_recorders_stage" ] || scope_recorders_stage='{}'
+            stage_recording_shards=$(printf '%s' "$expected_json" | jq -r --arg k "built__n8n_db__build_cli__build_playwright__build" --argjson non_rec "${ENACT_GATE_NON_RECORDING_SCOPES:-[]}" --argjson packed "$packed_members_stage" --argjson rec "$scope_recorders_stage" 'def is_nr($x): (([$non_rec[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1) > (([($rec | keys)[] | select(. as $p | $x == $p or ($x | startswith($p + "-"))) | length] | max) // -1); (.[$k] // [])[] | select(. != "" and . != "__MISSING_TASK_ID__") | select(. as $s | (is_nr($s) or ((($packed[$s] // []) | length) > 0 and ($packed[$s] | all(is_nr(.))))) | not)' | paste -sd ',' -)
             if [ -n "$stage_recording_shards" ]; then
               expected_recording_shards="${expected_recording_shards:+$expected_recording_shards,}$stage_recording_shards"
             fi
@@ -1550,7 +1562,7 @@ jobs:
         ENACT_GATE_EXPECTED_RECORDERS: "[]"
         ENACT_GATE_HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id || github.repository_id }}
         ENACT_GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        ENACT_GATE_NON_RECORDING_SCOPES: "[]"
+        ENACT_GATE_NON_RECORDING_SCOPES: "[\"base-lint\",\"base-typecheck\",\"cli-build\",\"cli-lint\",\"cli-typecheck\",\"frontend-lint\",\"frontend-typecheck\",\"js-root\",\"n8n-agents-lint\",\"n8n-agents-typecheck\",\"n8n-ai-node-sdk\",\"n8n-ai-utilities-lint\",\"n8n-ai-utilities-typecheck\",\"n8n-ai-workflow-builder-lint\",\"n8n-ai-workflow-builder-typecheck\",\"n8n-api-types-lint\",\"n8n-api-types-typecheck\",\"n8n-app-sdk-lint\",\"n8n-app-sdk-typecheck\",\"n8n-backend-common-lint\",\"n8n-backend-common-typecheck\",\"n8n-backend-module-apps-lint\",\"n8n-backend-module-apps-typecheck\",\"n8n-backend-module-code-sandbox-lint\",\"n8n-backend-module-code-sandbox-typecheck\",\"n8n-backend-module-data-table-lint\",\"n8n-backend-module-data-table-typecheck\",\"n8n-backend-module-durable-leases-lint\",\"n8n-backend-module-durable-leases-typecheck\",\"n8n-backend-module-execution-ledger-lint\",\"n8n-backend-module-execution-ledger-typecheck\",\"n8n-backend-module-execution-limits-lint\",\"n8n-backend-module-execution-limits-typecheck\",\"n8n-backend-module-insights-lint\",\"n8n-backend-module-insights-typecheck\",\"n8n-backend-module-mcp-servers-lint\",\"n8n-backend-module-mcp-servers-typecheck\",\"n8n-backend-module-quick-connect-lint\",\"n8n-backend-module-quick-connect-typecheck\",\"n8n-backend-module-workflow-builder-lint\",\"n8n-backend-module-workflow-builder-typecheck\",\"n8n-backend-network-lint\",\"n8n-backend-network-typecheck\",\"n8n-backend-services-lint\",\"n8n-backend-services-typecheck\",\"n8n-backend-test-utils\",\"n8n-blob-storage-lint\",\"n8n-blob-storage-typecheck\",\"n8n-chat-hub-lint\",\"n8n-chat-hub-typecheck\",\"n8n-chat-lint\",\"n8n-chat-typecheck\",\"n8n-cli-lint\",\"n8n-cli-typecheck\",\"n8n-client-oauth2-lint\",\"n8n-client-oauth2-typecheck\",\"n8n-code-health-lint\",\"n8n-code-health-typecheck\",\"n8n-code-runtime-js-lint\",\"n8n-code-runtime-js-typecheck\",\"n8n-code-task-contract-lint\",\"n8n-code-task-contract-typecheck\",\"n8n-codemirror-lang-lint\",\"n8n-codemirror-lang-sql-lint\",\"n8n-codemirror-lang-sql-typecheck\",\"n8n-codemirror-lang-typecheck\",\"n8n-composables-lint\",\"n8n-composables-typecheck\",\"n8n-config-lint\",\"n8n-config-typecheck\",\"n8n-constants\",\"n8n-containers-lint\",\"n8n-containers-typecheck\",\"n8n-core-lint\",\"n8n-core-typecheck\",\"n8n-crdt-lint\",\"n8n-crdt-typecheck\",\"n8n-db-build\",\"n8n-db-lint\",\"n8n-db-typecheck\",\"n8n-decorators-lint\",\"n8n-decorators-typecheck\",\"n8n-design-system-lint\",\"n8n-design-system-typecheck\",\"n8n-di-lint\",\"n8n-di-typecheck\",\"n8n-efficiency\",\"n8n-engine-lint\",\"n8n-engine-parity-lint\",\"n8n-engine-parity-typecheck\",\"n8n-engine-typecheck\",\"n8n-errors-lint\",\"n8n-errors-typecheck\",\"n8n-eslint-config-typecheck\",\"n8n-eslint-plugin-community-nodes-lint\",\"n8n-eslint-plugin-community-nodes-typecheck\",\"n8n-eslint-plugin-design-system-lint\",\"n8n-eslint-plugin-design-system-typecheck\",\"n8n-expression-runtime-lint\",\"n8n-expression-runtime-typecheck\",\"n8n-extension-sdk\",\"n8n-frontend-constants-lint\",\"n8n-frontend-constants-typecheck\",\"n8n-frontend-module-api-keys-lint\",\"n8n-frontend-module-api-keys-typecheck\",\"n8n-frontend-module-apps-lint\",\"n8n-frontend-module-apps-typecheck\",\"n8n-frontend-module-engine-v2-lint\",\"n8n-frontend-module-engine-v2-typecheck\",\"n8n-frontend-module-html-display-mode-lint\",\"n8n-frontend-module-html-display-mode-typecheck\",\"n8n-frontend-module-inbox-lint\",\"n8n-frontend-module-inbox-typecheck\",\"n8n-frontend-module-insights-lint\",\"n8n-frontend-module-insights-typecheck\",\"n8n-frontend-module-instance-registry-lint\",\"n8n-frontend-module-instance-registry-typecheck\",\"n8n-frontend-module-mcp-lint\",\"n8n-frontend-module-mcp-servers-lint\",\"n8n-frontend-module-mcp-servers-typecheck\",\"n8n-frontend-module-mcp-typecheck\",\"n8n-frontend-module-otel-lint\",\"n8n-frontend-module-otel-typecheck\",\"n8n-frontend-module-promotions-lint\",\"n8n-frontend-module-promotions-typecheck\",\"n8n-frontend-module-roles-lint\",\"n8n-frontend-module-roles-typecheck\",\"n8n-frontend-module-sdk-lint\",\"n8n-frontend-module-sdk-typecheck\",\"n8n-frontend-module-self-healing-lint\",\"n8n-frontend-module-self-healing-typecheck\",\"n8n-frontend-module-type-availability-policies-lint\",\"n8n-frontend-module-type-availability-policies-typecheck\",\"n8n-frontend-test-utils-lint\",\"n8n-frontend-test-utils-typecheck\",\"n8n-frontend-utils-lint\",\"n8n-frontend-utils-typecheck\",\"n8n-frontend-vite-config\",\"n8n-hooks-api\",\"n8n-i18n-lint\",\"n8n-i18n-typecheck\",\"n8n-imap-lint\",\"n8n-imap-typecheck\",\"n8n-inbound-auth-lint\",\"n8n-inbound-auth-typecheck\",\"n8n-instance-ai-lint\",\"n8n-instance-ai-typecheck\",\"n8n-json-schema-to-zod-lint\",\"n8n-json-schema-to-zod-typecheck\",\"n8n-leases-lint\",\"n8n-leases-typecheck\",\"n8n-mcp-apps-lint\",\"n8n-mcp-apps-typecheck\",\"n8n-mcp-browser-extension-lint\",\"n8n-mcp-browser-extension-typecheck\",\"n8n-mcp-browser-lint\",\"n8n-mcp-browser-typecheck\",\"n8n-n8n-benchmark\",\"n8n-n8n-node-codegen-lint\",\"n8n-n8n-node-codegen-typecheck\",\"n8n-n8n-nodes-langchain-lint\",\"n8n-n8n-nodes-langchain-typecheck\",\"n8n-node-cli-lint\",\"n8n-node-cli-typecheck\",\"n8n-node-dev-lint\",\"n8n-node-dev-typecheck\",\"n8n-node-engine-compatibility-lint\",\"n8n-node-engine-compatibility-typecheck\",\"n8n-oxlint-config\",\"n8n-performance\",\"n8n-permissions-lint\",\"n8n-permissions-typecheck\",\"n8n-playwright-janitor-lint\",\"n8n-playwright-janitor-typecheck\",\"n8n-rest-api-client-lint\",\"n8n-rest-api-client-typecheck\",\"n8n-rig-lint\",\"n8n-rig-typecheck\",\"n8n-rules-engine-lint\",\"n8n-rules-engine-typecheck\",\"n8n-scan-community-package-typecheck\",\"n8n-scheduler-lint\",\"n8n-scheduler-typecheck\",\"n8n-stores-lint\",\"n8n-stores-typecheck\",\"n8n-storybook\",\"n8n-stylelint-config-typecheck\",\"n8n-syslog-client-lint\",\"n8n-syslog-client-typecheck\",\"n8n-task-runner-lint\",\"n8n-task-runner-python-lint\",\"n8n-task-runner-python-typecheck\",\"n8n-task-runner-typecheck\",\"n8n-telemetry-lint\",\"n8n-telemetry-typecheck\",\"n8n-test-impact-lint\",\"n8n-test-impact-typecheck\",\"n8n-tournament-lint\",\"n8n-tournament-typecheck\",\"n8n-typeorm\",\"n8n-utils-lint\",\"n8n-utils-typecheck\",\"n8n-vitest-config-typecheck\",\"n8n-workflow-engine-check-lint\",\"n8n-workflow-engine-check-typecheck\",\"n8n-workflow-sdk-lint\",\"n8n-workflow-sdk-typecheck\",\"nodes-base-lint\",\"nodes-base-typecheck\",\"playwright-build\",\"playwright-lint\",\"playwright-typecheck\"]"
         ENACT_GATE_PACKED_MEMBERS: ${{ needs.detect.outputs.gate_packed_members }}
         ENACT_GATE_REPOSITORY_ID: ${{ github.repository_id }}
         ENACT_GATE_REQUIRE_FOOTPRINTS: ${{ (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && 'true' || 'false' }}
@@ -1928,18 +1940,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="64232140c0b0aaff15beb0fe715e980b24662cc540c63dd1f7e6825db53a1247"
+            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
             S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="4a84b09aadc6862d9cf5626c206a8fd4b6694fa734c06b81203441dd1ab691b7"
+            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
             S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
             S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
             ;;
         esac
-        tag="enact-bin-ccda733e000f2a8d"
+        tag="enact-bin-0a47f420b3649433"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2873,18 +2885,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="64232140c0b0aaff15beb0fe715e980b24662cc540c63dd1f7e6825db53a1247"
+            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
             S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="4a84b09aadc6862d9cf5626c206a8fd4b6694fa734c06b81203441dd1ab691b7"
+            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
             S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
             S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
             ;;
         esac
-        tag="enact-bin-ccda733e000f2a8d"
+        tag="enact-bin-0a47f420b3649433"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
