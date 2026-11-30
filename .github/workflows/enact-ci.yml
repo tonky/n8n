@@ -607,9 +607,9 @@ jobs:
             flock -x 9
             if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
               rm -f "$cdir/.complete"
-              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
-              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
-              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
               _enact_fetch_rc=0
               wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
               wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -625,9 +625,9 @@ jobs:
           ) 9>"$cdir/.lock"
           cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
         else
-          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
-          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
-          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
           _enact_fetch_rc=0
           wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
           wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -1104,9 +1104,9 @@ jobs:
             flock -x 9
             if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
               rm -f "$cdir/.complete"
-              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
-              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
-              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
               _enact_fetch_rc=0
               wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
               wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -1122,9 +1122,9 @@ jobs:
           ) 9>"$cdir/.lock"
           cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
         else
-          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
-          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
-          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
           _enact_fetch_rc=0
           wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
           wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -1969,9 +1969,9 @@ jobs:
             flock -x 9
             if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
               rm -f "$cdir/.complete"
-              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
-              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
-              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
               _enact_fetch_rc=0
               wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
               wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -1987,9 +1987,9 @@ jobs:
           ) 9>"$cdir/.lock"
           cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
         else
-          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
-          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
-          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
           _enact_fetch_rc=0
           wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
           wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -2914,9 +2914,9 @@ jobs:
             flock -x 9
             if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
               rm -f "$cdir/.complete"
-              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
-              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
-              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
               _enact_fetch_rc=0
               wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
               wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
@@ -2932,9 +2932,9 @@ jobs:
           ) 9>"$cdir/.lock"
           cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
         else
-          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
-          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
-          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
           _enact_fetch_rc=0
           wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
           wait "$_enact_fetch_p2" || _enact_fetch_rc=$?

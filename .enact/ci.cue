@@ -82,9 +82,9 @@ pipeline: schema.#Pipeline & {
 				    flock -x 9
 				    if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
 				      rm -f "$cdir/.complete"
-				      curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp"
-				      curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp"
-				      curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp"
+				      curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp"
+				      curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp"
+				      curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp"
 				      chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
 				      mv -f "$cdir/enact.tmp"             "$cdir/enact"
 				      mv -f "$cdir/enve.tmp"              "$cdir/enve"
@@ -95,9 +95,9 @@ pipeline: schema.#Pipeline & {
 				  ) 9>"$cdir/.lock"
 				  cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
 				else
-				  curl -fsSL "$base/enact-$P"             -o "$dest/enact"
-				  curl -fsSL "$base/enve-$P"              -o "$dest/enve"
-				  curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader"
+				  curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact"
+				  curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve"
+				  curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader"
 				  chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
 				fi
 				verify_bins "$dest"
