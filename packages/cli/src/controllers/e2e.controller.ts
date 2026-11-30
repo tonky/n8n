@@ -42,6 +42,15 @@ if (!inE2ETests) {
 }
 
 const tablesToTruncate = [
+	// Before `agents` and `project`: skill dependencies block version deletes with NO ACTION,
+	// and Global skills/sources (`projectId IS NULL`) do not cascade from `project`.
+	'agent_version_skill_dependency',
+	'agent_skill_dependency',
+	'skill_file',
+	'skill_source_link',
+	'skill_version',
+	'skill_source',
+	'skill',
 	// Before `user`: an agent's identity is a user that it must not lose.
 	'agents',
 	'auth_identity',

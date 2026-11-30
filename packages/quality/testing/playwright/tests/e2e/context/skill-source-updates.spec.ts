@@ -74,7 +74,7 @@ async function serveRevision(
 }
 
 test.describe(
-	'Skill source updates',
+	'Skill source updates @db:reset',
 	{ annotation: [{ type: 'owner', description: 'Context' }] },
 	() => {
 		test('connects a source, checks it, and accepts only the selected update', async ({
@@ -138,16 +138,13 @@ test.describe(
 				'No agents follow these skills yet.',
 			);
 
-			const reloaded = n8n.page.waitForResponse(
-				(response) =>
-					new URL(response.url()).pathname === '/rest/skills' &&
-					response.request().method() === 'GET',
-			);
 			await n8n.page.reload();
 			await expect(skills.getUpdateBadge(sourceId)).toHaveText('1 update');
+			const savedResponse = await n8n.api.request.get('/rest/skills');
+			expect(savedResponse.ok()).toBe(true);
 			const {
 				data: { data: saved },
-			} = (await (await reloaded).json()) as { data: { data: SkillListItem[] } };
+			} = (await savedResponse.json()) as { data: { data: SkillListItem[] } };
 			for (const { skillId, name } of imported) {
 				expect(saved.find(({ id }) => id === skillId)).toMatchObject({
 					latestVersion: name === 'docx' ? 2 : 1,
