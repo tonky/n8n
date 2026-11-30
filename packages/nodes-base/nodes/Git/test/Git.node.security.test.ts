@@ -31,11 +31,24 @@ import { fileUrlToGitPath, Git } from '../Git.node';
 // node actually handles repository-local git config end to end.
 
 // Fixtures run git with the host's global and system config out of the way, so hooks,
-// trace2 listeners and commit signing configured on a developer machine cannot reach them.
-const runGit = (args: string[]) =>
-	execFileSync('git', args, {
-		env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
+// trace2 listeners and commit signing configured on a developer machine cannot reach them,
+// and with auto-maintenance disabled so detached maintenance cannot race subsequent cleanup.
+const runGit = (args: string[]) => {
+	const existingCount = Number.parseInt(process.env.GIT_CONFIG_COUNT ?? '0', 10);
+	const count = Number.isFinite(existingCount) && existingCount > 0 ? existingCount : 0;
+	return execFileSync('git', args, {
+		env: {
+			...process.env,
+			GIT_CONFIG_GLOBAL: '/dev/null',
+			GIT_CONFIG_SYSTEM: '/dev/null',
+			GIT_CONFIG_COUNT: String(count + 2),
+			[`GIT_CONFIG_KEY_${count}`]: 'maintenance.auto',
+			[`GIT_CONFIG_VALUE_${count}`]: 'false',
+			[`GIT_CONFIG_KEY_${count + 1}`]: 'maintenance.autoDetach',
+			[`GIT_CONFIG_VALUE_${count + 1}`]: 'false',
+		},
 	});
+};
 
 const gitConfig = (repo: string, key: string, value: string) =>
 	runGit(['-C', repo, 'config', key, value]);
