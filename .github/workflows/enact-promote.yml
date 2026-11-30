@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - enact
+  workflow_dispatch:
+    inputs:
+      merge_sha:
+        description: "Protected enact commit SHA to promote/settle (defaults to github.sha)"
+        required: false
+        type: string
 
 concurrency:
   group: enact-promote-${{ github.ref }}
@@ -22,6 +28,7 @@ jobs:
     env:
       ENACT_BIN_TAG: enact-bin-4d324ccdd09f5cc3
       ENACT_BIN_SHA256: ab8f75bccdc8da40143e947e94c242df557809fa319d031e3405ab6f56c5607d
+      TARGET_SHA: ${{ github.event.inputs.merge_sha || github.sha }}
       ENACT_WORKFLOW_SHA256: sha256:7b20c11bb76ec135e5d5300dc8c014bb59e3873be1658a9a0fe1ea3e77b17fe7
     steps:
       - name: Fetch and verify enact binary
@@ -69,14 +76,14 @@ jobs:
             done
           }
           attestation_path="${RUNNER_TEMP}/enact-gate-attestation.json"
-          commit_json=$(gh_api_retry "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}")
+          commit_json=$(gh_api_retry "repos/${GITHUB_REPOSITORY}/commits/${TARGET_SHA}")
           pr_head_sha=$(printf '%s' "$commit_json" | jq -r '.parents[1].sha // empty')
           if [ -z "$pr_head_sha" ]; then
-            pr_head_sha=$(gh_api_retry "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+            pr_head_sha=$(gh_api_retry "repos/${GITHUB_REPOSITORY}/commits/${TARGET_SHA}/pulls" \
               --jq '[.[] | select(.merged_at != null)] | first | .head.sha // empty')
           fi
           if [ -z "$pr_head_sha" ]; then
-            echo "enact-promote: no merged PR head SHA for ${GITHUB_SHA}; deferring bootstrap disposition check to promote-pr --allow-bootstrap-no-pr"
+            echo "enact-promote: no merged PR head SHA for ${TARGET_SHA}; deferring bootstrap disposition check to promote-pr --settle-bootstrap-no-pr"
             exit 0
           fi
 
@@ -163,10 +170,10 @@ jobs:
         run: |
           set -euo pipefail
           ./bin/linux-x86_64/enact reach store promote-pr \
-            --merge-sha "${{ github.sha }}" \
+            --merge-sha "${TARGET_SHA}" \
             --branch enact \
             --repo "${{ github.repository }}" \
             --workflow-path .github/workflows/enact-ci.yml \
             --workflow-sha256 "${ENACT_WORKFLOW_SHA256}" \
-            --allow-bootstrap-no-pr \
+            --settle-bootstrap-no-pr \
             --gate-attestation "${RUNNER_TEMP}/enact-gate-attestation.json"

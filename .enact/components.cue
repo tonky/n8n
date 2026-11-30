@@ -530,7 +530,7 @@ pipeline: schema.#Pipeline & {
 			jobs: {
 				build: {
 					environment_file: ".enact/environments/checks/enve.cue"
-					name: "Build @n8n/db", services: false, direct: true
+					name: "Build @n8n/db", services: false, direct: true, worker: "github"
 					// Preserve the previous cold producer allocation as a workload floor.
 					resources: {cpus: 4.0, memory_mb: 8192}
 					outputs: {
@@ -627,7 +627,7 @@ pipeline: schema.#Pipeline & {
 				}
 				build: {
 					environment_file: ".enact/environments/checks/enve.cue"
-					name: "Build CLI runtime dependencies", services: false, direct: true, resources: {cpus: 4.0, memory_mb: 8192}
+					name: "Build CLI runtime dependencies", services: false, direct: true, worker: "github", resources: {cpus: 4.0, memory_mb: 8192}
 					needs: ["@n8n/db:build"]
 					outputs: {
 						paths: [for d in _cliBuilds {d + "/dist"}, "packages/cli/dist/constants.js"]
@@ -832,7 +832,7 @@ pipeline: schema.#Pipeline & {
 			jobs: {
 				build: {
 					environment_file: ".enact/environments/checks/enve.cue"
-					name: "Build Playwright workspace dependencies", services: false, direct: true, resources: {cpus: 4.0, memory_mb: 8192}
+					name: "Build Playwright workspace dependencies", services: false, direct: true, worker: "github", resources: {cpus: 4.0, memory_mb: 8192}
 					needs: ["cli:build"]
 					outputs: {
 						// Every package build the suite imports or serves, not only cli's and the
