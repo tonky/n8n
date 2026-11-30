@@ -197,6 +197,20 @@ package schema
 	max_bytes:    int & >=1 & <=4194304 | *4194304
 }
 
+#WorkStealingConfig: {
+	hosted_workers:     int & >=0 | *20
+	self_hosted_workers: int & >=0 | *16
+	lease_ttl_sec:      int & >=120 | *300
+	heartbeat_sec:      int & >=1 | *60
+	max_worker_minutes: int & >=1 | *75
+	lease_secrets?: {
+		bucket:            string & !="" | *"R2_LEASE_BUCKET"
+		endpoint:          string & !="" | *"R2_LEASE_ENDPOINT"
+		access_key_id:     string & !="" | *"R2_LEASE_ACCESS_KEY_ID"
+		secret_access_key: string & !="" | *"R2_LEASE_SECRET_ACCESS_KEY"
+	}
+}
+
 // Global CI execution & capacity configuration
 #CiConfig: {
 	soft_placement?: {fallback_seconds: *15 | int & >=1 & <=15}
@@ -209,6 +223,8 @@ package schema
 	control_worker?: string
 	gate?:           bool | *false
 	plan_artifact?:  bool | *false
+	dispatch?:       *"static" | "work_stealing"
+	work_stealing?:  #WorkStealingConfig
 
 	// Global concurrency limits across the pipeline
 	concurrency?: {
@@ -310,21 +326,26 @@ package schema
 // Paths are relative to the repository holding the workflows (a project inside it doesn't
 // move them).
 #CiBinaries: {
-	// The command putting `bin/enact` and `bin/enve` in place, run in bash from the
+	// The command putting `enact` and `enve` in place, run in bash from the
 	// repository root; it fails when no build matches the checkout.
 	fetch: string
 	// What the command reads (its sparse checkout).
 	inputs: [string, ...string]
 	// Environment variables the command reads, each from the forge secret it names.
 	secrets?: [string]: string
-	// The fetch job's time limit, in minutes.
+	// The fetch step's time limit, in minutes.
 	timeout_minutes: int & >0 | *5
+	// Where the fetch command writes binaries: `"checkout"` (default, workspace `bin/`)
+	// or `"job_local"` (binds `ENACT_BINARIES_DIR=${{ runner.temp }}/enact-bin` on both
+	// fetch and install steps).
+	dest?: *"checkout" | "job_local"
 }
 
 // Execution and fleet optimization scheduler configuration
 #SchedulerSettings: {
 	makespan_tolerance?:     number | *1.25
 	default_task_sec?:       number | *45.0
+	default_startup_sec?:    number & >=0
 	avg_ram_ratio?:          number | *0.75
 	cpu_headroom_cores?:     number | *0.5
 	ram_headroom_pct?:       number | *0.15
