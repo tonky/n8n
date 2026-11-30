@@ -637,6 +637,7 @@ pipeline: schema.#Pipeline & {
 				}
 				test: {
 					environment_file: ".enact/environments/browser/enve.cue"
+					worker:           "github_2404"
 					needs:            ["build"]
 					fixture: {
 						scope:   "shard"

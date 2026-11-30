@@ -115,6 +115,14 @@ pipeline: schema.#Pipeline & {
 				throughput:         0.75
 				timeout_minutes:    90
 			}
+			github_2404: {
+				// Narrow Ubuntu 24.04 hosted pool for cli:test only: simple-git .env() strips PATH and falls back to host /usr/bin/git (671/672/673).
+				preset: "github-public", labels: ["ubuntu-24.04"], quota_group: "github-public"
+				tier: "on_demand", available: 20, cost_per_min: 0
+				setup_overhead_sec: 80
+				throughput:         0.75
+				timeout_minutes:    90
+			}
 			"mac1": {
 				labels:          ["self-hosted", "Linux", "ARM64", "tonky-ci"]
 				host_id:         "mac1"
