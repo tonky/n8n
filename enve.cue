@@ -64,6 +64,7 @@ profiles: dev: schema.#Profile & #Runtime & {
 	pkgs.redis,
 	#Tbls,
 	{pname: "curl"},
+	{pname: "git"},
 	{pname: "ripgrep"},
 	{pname: "bash"},
 	{pname: "coreutils"},

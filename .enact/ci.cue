@@ -46,21 +46,61 @@ pipeline: schema.#Pipeline & {
 			branch:     "enact"
 		}
 		binaries: {
+			dest:   "job_local"
 			inputs: [".enact/ci.cue"]
 			fetch: """
 				set -euo pipefail
-				arch=$(uname -m)
-				case "$arch" in
-				  x86_64|aarch64) ;;
-				  arm64) arch=aarch64 ;;
-				  *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+				case "$(uname -m)" in
+				  aarch64|arm64)
+				    P=linux-aarch64
+				    S_enact="ae5a0d98ffd56f0076df7938da05f997c0a9140f2500313578cb0e93f54bec01"
+				    S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+				    S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+				    ;;
+				  *)
+				    P=linux-x86_64
+				    S_enact="ab8f75bccdc8da40143e947e94c242df557809fa319d031e3405ab6f56c5607d"
+				    S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
+				    S_loader="9da81eb221395af07af22ad2098c1c89dc3cfb1b1ee6a44884355a8410f902e4"
+				    ;;
 				esac
-				mkdir -p "bin/linux-${arch}"
-				base="https://github.com/tonky/n8n/releases/download/enact-bin-7bf3b4dff3a4409e"
-				curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact"
-				curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve"
-				curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader"
-				chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
+				tag="enact-bin-4d324ccdd09f5cc3"
+				base="https://github.com/tonky/n8n/releases/download/$tag"
+				dest="${ENACT_BINARIES_DIR:?}/$P"
+				mkdir -p "$dest"
+				verify_bins() {
+				  local d="$1"
+				  printf '%s  %s
+%s  %s
+%s  %s
+' "$S_enact" "$d/enact" "$S_enve" "$d/enve" "$S_loader" "$d/enact-ebpf-loader" | sha256sum -c --quiet -
+				}
+				if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+				  cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+				  mkdir -p "$cdir"
+				  (
+				    flock -x 9
+				    if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+				      rm -f "$cdir/.complete"
+				      curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp"
+				      curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp"
+				      curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp"
+				      chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
+				      mv -f "$cdir/enact.tmp"             "$cdir/enact"
+				      mv -f "$cdir/enve.tmp"              "$cdir/enve"
+				      mv -f "$cdir/enact-ebpf-loader.tmp" "$cdir/enact-ebpf-loader"
+				      verify_bins "$cdir"
+				      touch "$cdir/.complete"
+				    fi
+				  ) 9>"$cdir/.lock"
+				  cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+				else
+				  curl -fsSL "$base/enact-$P"             -o "$dest/enact"
+				  curl -fsSL "$base/enve-$P"              -o "$dest/enve"
+				  curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader"
+				  chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+				fi
+				verify_bins "$dest"
 				"""
 		}
 		budget: {enforce: false, untraced_tests: 20, wall_minutes: 30}
@@ -146,13 +186,13 @@ pipeline: schema.#Pipeline & {
 			}
 			stages: [{
 				name: "test", matrix: true
-				select: [J.lint, J.typecheck, J.schema_check, J.test, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke]
+				select: [J.lint, J.typecheck, J.schema_check, J.test, J.unit, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke]
 				fail_fast: false, services: "on_demand"
 			}]
 		}
 		local: {
 			services: "on_demand"
-			stages:   [{name: "dev", select: [J.test, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke]}]
+			stages:   [{name: "dev", select: [J.test, J.unit, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke]}]
 		}
 	}
 }

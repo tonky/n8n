@@ -192,6 +192,7 @@ jobs:
       control_pr_head_sha: ${{ steps.control_restore.outputs.head_sha }}
       empty_plan: ${{ steps.diff.outputs.empty_plan }}
       gate_expected: ${{ steps.diff.outputs.gate_expected }}
+      gate_packed_members: ${{ steps.diff.outputs.gate_packed_members }}
       history_input_artifact: ${{ steps.history_restore.outputs.artifact }}
       matrix: ${{ steps.diff.outputs.matrix }}
       reach_map_ready: ${{ steps.diff.outputs.reach_map_ready }}
@@ -570,32 +571,89 @@ jobs:
       timeout-minutes: 5
       run: |
         set -euo pipefail
-        arch=$(uname -m)
-        case "$arch" in
-          x86_64|aarch64) ;;
-          arm64) arch=aarch64 ;;
-          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        case "$(uname -m)" in
+          aarch64|arm64)
+            P=linux-aarch64
+            S_enact="ae5a0d98ffd56f0076df7938da05f997c0a9140f2500313578cb0e93f54bec01"
+            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            ;;
+          *)
+            P=linux-x86_64
+            S_enact="ab8f75bccdc8da40143e947e94c242df557809fa319d031e3405ab6f56c5607d"
+            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
+            S_loader="9da81eb221395af07af22ad2098c1c89dc3cfb1b1ee6a44884355a8410f902e4"
+            ;;
         esac
-        mkdir -p "bin/linux-${arch}"
-        base="https://github.com/tonky/n8n/releases/download/enact-bin-7bf3b4dff3a4409e"
-        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
-        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
-        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
-        _enact_fetch_rc=0
-        wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
-        [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
-        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
+        tag="enact-bin-4d324ccdd09f5cc3"
+        base="https://github.com/tonky/n8n/releases/download/$tag"
+        dest="${ENACT_BINARIES_DIR:?}/$P"
+        mkdir -p "$dest"
+        verify_bins() {
+          local d="$1"
+          printf '%s  %s
+        %s  %s
+        %s  %s
+        ' "$S_enact" "$d/enact" "$S_enve" "$d/enve" "$S_loader" "$d/enact-ebpf-loader" | sha256sum -c --quiet -
+        }
+        if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+          cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+          mkdir -p "$cdir"
+          (
+            flock -x 9
+            if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+              rm -f "$cdir/.complete"
+              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              _enact_fetch_rc=0
+              wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+              [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+              chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
+              mv -f "$cdir/enact.tmp"             "$cdir/enact"
+              mv -f "$cdir/enve.tmp"              "$cdir/enve"
+              mv -f "$cdir/enact-ebpf-loader.tmp" "$cdir/enact-ebpf-loader"
+              verify_bins "$cdir"
+              touch "$cdir/.complete"
+            fi
+          ) 9>"$cdir/.lock"
+          cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+        else
+          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          _enact_fetch_rc=0
+          wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+          [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+          chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+        fi
+        verify_bins "$dest"
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Install committed enact & enve builds
       run: |
         P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
-        E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
-        [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
-        [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
-        chmod +x "$E" 2>/dev/null || true
-        "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
-        "$E" ci install-binaries
+        if [ -n "${ENACT_BINARIES_DIR:-}" ]; then
+          E="$ENACT_BINARIES_DIR/$P/enact"
+          [ -f "$E" ] || E="$ENACT_BINARIES_DIR/enact"
+          [ -f "$E" ] || { echo "::error title=No fetched enact for $P::expected enact in $ENACT_BINARIES_DIR/$P/enact or $ENACT_BINARIES_DIR/enact"; exit 1; }
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No fetched enact for $P::$E does not run on this $P runner"; exit 1; }
+          "$E" ci install-binaries --dir "$ENACT_BINARIES_DIR"
+        else
+          E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+          [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+          [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+          "$E" ci install-binaries
+        fi
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Ensure enve & enact CLI on PATH
       id: setup-runner
       run: enact ci setup-runner
@@ -843,6 +901,7 @@ jobs:
         matrix_for_gate="${MATRIX:-}"
         [ -n "$matrix_for_gate" ] || matrix_for_gate='{"include":[]}'
         GATE_EXPECTED=$(printf '%s' "$matrix_for_gate" | jq -c '{matrix: [(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]}')
+        GATE_PACKED_MEMBERS=$(printf '%s' "$matrix_for_gate" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
         if [ -f "$GITHUB_OUTPUT" ]; then
           role_val=$(awk -F= -v k="builds__n8n_db__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
           case "$role_val" in
@@ -852,6 +911,8 @@ jobs:
           [ -n "$role_val" ] || role_val='{"include":[]}'
           role_ids=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]')
           GATE_EXPECTED=$(printf '%s' "$GATE_EXPECTED" | jq -c --arg k "builds__n8n_db__build" --argjson ids "$role_ids" '.[$k] = $ids')
+          role_packed=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
+          GATE_PACKED_MEMBERS=$(printf '%s' "$GATE_PACKED_MEMBERS" | jq -c --argjson p "$role_packed" '. * $p')
           role_val=$(awk -F= -v k="builds_cli__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
           case "$role_val" in
             '{"include":[]}'|'[]'|'') ;;
@@ -860,6 +921,8 @@ jobs:
           [ -n "$role_val" ] || role_val='{"include":[]}'
           role_ids=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]')
           GATE_EXPECTED=$(printf '%s' "$GATE_EXPECTED" | jq -c --arg k "builds_cli__build" --argjson ids "$role_ids" '.[$k] = $ids')
+          role_packed=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
+          GATE_PACKED_MEMBERS=$(printf '%s' "$GATE_PACKED_MEMBERS" | jq -c --argjson p "$role_packed" '. * $p')
           role_val=$(awk -F= -v k="builds_playwright__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
           case "$role_val" in
             '{"include":[]}'|'[]'|'') ;;
@@ -868,6 +931,8 @@ jobs:
           [ -n "$role_val" ] || role_val='{"include":[]}'
           role_ids=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]')
           GATE_EXPECTED=$(printf '%s' "$GATE_EXPECTED" | jq -c --arg k "builds_playwright__build" --argjson ids "$role_ids" '.[$k] = $ids')
+          role_packed=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
+          GATE_PACKED_MEMBERS=$(printf '%s' "$GATE_PACKED_MEMBERS" | jq -c --argjson p "$role_packed" '. * $p')
           role_val=$(awk -F= -v k="built__n8n_db__build_cli__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
           case "$role_val" in
             '{"include":[]}'|'[]'|'') ;;
@@ -876,6 +941,8 @@ jobs:
           [ -n "$role_val" ] || role_val='{"include":[]}'
           role_ids=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]')
           GATE_EXPECTED=$(printf '%s' "$GATE_EXPECTED" | jq -c --arg k "built__n8n_db__build_cli__build" --argjson ids "$role_ids" '.[$k] = $ids')
+          role_packed=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
+          GATE_PACKED_MEMBERS=$(printf '%s' "$GATE_PACKED_MEMBERS" | jq -c --argjson p "$role_packed" '. * $p')
           role_val=$(awk -F= -v k="built__n8n_db__build_cli__build_playwright__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
           case "$role_val" in
             '{"include":[]}'|'[]'|'') ;;
@@ -884,9 +951,14 @@ jobs:
           [ -n "$role_val" ] || role_val='{"include":[]}'
           role_ids=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | (.task_id // "__MISSING_TASK_ID__")]')
           GATE_EXPECTED=$(printf '%s' "$GATE_EXPECTED" | jq -c --arg k "built__n8n_db__build_cli__build_playwright__build" --argjson ids "$role_ids" '.[$k] = $ids')
+          role_packed=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.packed_members // []) | length > 0) | {key: (.task_id // ""), value: .packed_members}] | from_entries')
+          GATE_PACKED_MEMBERS=$(printf '%s' "$GATE_PACKED_MEMBERS" | jq -c --argjson p "$role_packed" '. * $p')
         fi
-        echo "empty_plan=$EMPTY_PLAN" >> "$GITHUB_OUTPUT"
-        echo "gate_expected=$GATE_EXPECTED" >> "$GITHUB_OUTPUT"
+        {
+          echo "empty_plan=$EMPTY_PLAN"
+          echo "gate_expected=$GATE_EXPECTED"
+          echo "gate_packed_members=$GATE_PACKED_MEMBERS"
+        } >> "$GITHUB_OUTPUT"
         if [ -f "$RUNNER_TEMP/enact-reach/map.bin" ]; then
           echo "reach_map_ready=true" >> "$GITHUB_OUTPUT"
         else
@@ -978,7 +1050,7 @@ jobs:
     - build-outputs-playwright--build
     - test-built--n8n-db--build-cli--build
     - test-built--n8n-db--build-cli--build-playwright--build
-    if: always()
+    if: always() && !(github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -1169,6 +1241,46 @@ jobs:
             fi
           fi
         fi
+        gh_api_retry() {
+          local _gh_attempt=1
+          local _gh_max=5
+          local _gh_delay="${ENACT_GH_API_RETRY_BASE_SLEEP:-2}"
+          local _gh_rate_delay="${ENACT_GH_API_RATE_LIMIT_SLEEP:-60}"
+          local _gh_out _gh_err _gh_rc _gh_sleep _gh_retryable
+          while true; do
+            _gh_out=$(mktemp)
+            _gh_err=$(mktemp)
+            if gh api "$@" >"$_gh_out" 2>"$_gh_err"; then
+              if [ -s "$_gh_err" ]; then
+                cat "$_gh_err" >&2
+              fi
+              cat "$_gh_out"
+              rm -f "$_gh_out" "$_gh_err"
+              return 0
+            else
+              _gh_rc=$?
+              if [ -s "$_gh_err" ]; then
+                cat "$_gh_err" >&2
+              fi
+              _gh_retryable=0
+              _gh_sleep="$_gh_delay"
+              if grep -Fq 'HTTP 429' "$_gh_err" || { grep -Fq 'HTTP 403' "$_gh_err" && grep -iFq 'rate limit' "$_gh_err"; }; then
+                _gh_retryable=1
+                _gh_sleep="$_gh_rate_delay"
+              elif grep -Eq 'HTTP 5[0-9]{2}' "$_gh_err" || grep -iEq 'stream error|connection reset|EOF|timeout|TLS handshake|temporary failure' "$_gh_err"; then
+                _gh_retryable=1
+              fi
+              rm -f "$_gh_out" "$_gh_err"
+              if [ "$_gh_retryable" -ne 1 ] || [ "$_gh_attempt" -ge "$_gh_max" ]; then
+                return "$_gh_rc"
+              fi
+              echo "::warning::gh api failed (exit ${_gh_rc}, attempt ${_gh_attempt}/${_gh_max}); retrying in ${_gh_sleep}s..." >&2
+              sleep "$_gh_sleep"
+              _gh_delay=$((_gh_delay * 2))
+              _gh_attempt=$((_gh_attempt + 1))
+            fi
+          done
+        }
         artifacts_json=""
         recorded_scopes=""
         idle_scopes=""
@@ -1184,14 +1296,14 @@ jobs:
             observed_fp_arts_raw="$ENACT_GATE_OBSERVED_SHARDS"
             observed_nodelta_arts_raw=""
           else
-            jobs_json=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100") || {
+            jobs_json=$(gh_api_retry --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=30") || {
               echo "::error::enact-gate: failed to query run attempt jobs for shard receipt verification" >&2
               exit 1
             }
             observed_raw=$(printf '%s' "$jobs_json" | jq -rs '[.[].jobs[]? | select(.conclusion == "success") | .steps[]? | select(.conclusion == "success") | .name | capture("\\[telemetry-(?<scope>[^\\]]+)\\]")? | .scope] | unique | join(",")')
             observed_fp_steps_raw=$(printf '%s' "$jobs_json" | jq -rs '[.[].jobs[]? | select(.conclusion == "success") | select(any(.steps[]?; .name == "Upload Recorded Footprints" and .conclusion == "success")) | .steps[]? | select(.conclusion == "success") | .name | capture("\\[telemetry-(?<scope>[^\\]]+)\\]")? | .scope] | unique | join(",")')
             if [ "${ENACT_GATE_REQUIRE_FOOTPRINTS:-false}" = "true" ] && [ -n "$expected_recording_shards" ]; then
-              artifacts_json=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100") || {
+              artifacts_json=$(gh_api_retry --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100") || {
                 echo "::error::enact-gate: failed to query run artifacts for footprint verification" >&2
                 exit 1
               }
@@ -1255,7 +1367,7 @@ jobs:
         fi
         if [ -n "${RUNNER_TEMP:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ] && [ "${ENACT_GATE_OBSERVED_SHARDS+set}" != "set" ]; then
           if [ -z "$artifacts_json" ]; then
-            artifacts_json=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100") || {
+            artifacts_json=$(gh_api_retry --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100") || {
               echo "::error::enact-gate: failed to query run artifacts for gate attestation" >&2
               exit 1
             }
@@ -1283,7 +1395,11 @@ jobs:
           [ -n "$expected_recorders_json" ] || expected_recorders_json='[]'
           scope_recorders_json="${ENACT_GATE_SCOPE_RECORDERS:-}"
           [ -n "$scope_recorders_json" ] || scope_recorders_json='{}'
-          jq -n \
+          packed_members_json="${ENACT_GATE_PACKED_MEMBERS:-}"
+          [ -n "$packed_members_json" ] || packed_members_json='{}'
+          non_rec_json="${ENACT_GATE_NON_RECORDING_SCOPES:-}"
+          [ -n "$non_rec_json" ] || non_rec_json='[]'
+          if ! jq -n \
             --argjson run_id "${GITHUB_RUN_ID}" \
             --argjson run_attempt "${GITHUB_RUN_ATTEMPT:-1}" \
             --arg head_sha "${ENACT_GATE_HEAD_SHA}" \
@@ -1295,8 +1411,14 @@ jobs:
             --argjson idle_scopes "$idle_scopes_json" \
             --argjson expected_recorders "$expected_recorders_json" \
             --argjson scope_recorders "$scope_recorders_json" \
-            '($expected_scopes | reduce .[] as $s ({}; ([($scope_recorders | to_entries[] | select(.key as $k | $s == $k or ($s | startswith($k + "-"))))] | sort_by(-(.key | length)) | .[0]) as $hit | if $hit != null then .[$s] = $hit.value else . end)) as $by_scope | {run_id: $run_id, run_attempt: $run_attempt, head_sha: $head_sha, selection_artifact_id: $selection_artifact_id, selection_artifact_digest: $selection_artifact_digest, tested_tree_sha: $tested_tree_sha, tested_parents: $tested_parents, expected_scopes: $expected_scopes, idle_scopes: $idle_scopes, expected_recorders: $expected_recorders, expected_recorders_by_scope: $by_scope}' \
-            > "${RUNNER_TEMP}/enact-gate-attestation.json"
+            --argjson packed_members "$packed_members_json" \
+            --argjson non_rec "$non_rec_json" \
+            'def match_policy($s; $sr): [($sr | to_entries[] | select(.key as $k | $s == $k or ($s | startswith($k + "-"))))] | sort_by(-(.key | length)) | .[0]; def is_nr($s; $nr): $nr | any(. as $p | $s == $p or ($s | startswith($p + "-"))); ($expected_scopes | reduce .[] as $s ({}; if ($packed_members | has($s)) and (($packed_members[$s] | length) > 0) then ([ $packed_members[$s][] | select(is_nr(.; $non_rec) | not) ]) as $rec | if ($rec | length) == 0 then . else ([ $rec[] | . as $m | match_policy($m; $scope_recorders) | if . == null then error("enact-gate: packed scope \($s) has unmapped member \($m)") else .value end ] | unique) as $u | if ($u | length) == 1 then .[$s] = $u[0] else error("enact-gate: packed scope \($s) has heterogeneous recorder policies: \($u | tojson)") end end elif ($s | startswith("batch-")) then error("enact-gate: packed scope \($s) is missing member list in ENACT_GATE_PACKED_MEMBERS") else match_policy($s; $scope_recorders) as $hit | if $hit != null then .[$s] = $hit.value else error("enact-gate: unmapped recording scope \($s) has no entry in ENACT_GATE_SCOPE_RECORDERS") end end)) as $by_scope | {run_id: $run_id, run_attempt: $run_attempt, head_sha: $head_sha, selection_artifact_id: $selection_artifact_id, selection_artifact_digest: $selection_artifact_digest, tested_tree_sha: $tested_tree_sha, tested_parents: $tested_parents, expected_scopes: $expected_scopes, idle_scopes: $idle_scopes, expected_recorders: $expected_recorders, expected_recorders_by_scope: $by_scope}' \
+            > "${RUNNER_TEMP}/enact-gate-attestation.json"; then
+            echo "::error::enact-gate: failed to resolve packed scope recorder policies for gate attestation" >&2
+            rm -f "${RUNNER_TEMP}/enact-gate-attestation.json"
+            exit 1
+          fi
         fi
         echo "enact-gate: all required stages passed"
       env:
@@ -1306,8 +1428,9 @@ jobs:
         ENACT_GATE_EXPECTED_RECORDERS: "[]"
         ENACT_GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         ENACT_GATE_NON_RECORDING_SCOPES: "[]"
+        ENACT_GATE_PACKED_MEMBERS: ${{ needs.detect.outputs.gate_packed_members }}
         ENACT_GATE_REQUIRE_FOOTPRINTS: ${{ (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && 'true' || 'false' }}
-        ENACT_GATE_SCOPE_RECORDERS: "{\"base\":[\"enact-node\",\"enact-trace\"],\"base-test\":[\"enact-node\",\"enact-trace\"],\"cli-migrate\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"cli-migrate_sqlite\":[\"enact-trace\"],\"cli-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"frontend\":[\"enact-node\",\"enact-trace\"],\"frontend-test\":[\"enact-node\",\"enact-trace\"],\"n8n-agents\":[\"enact-node\",\"enact-trace\"],\"n8n-agents-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types-test\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services-test\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-test\":[\"enact-node\",\"enact-trace\"],\"n8n-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-test\":[\"enact-node\",\"enact-trace\"],\"n8n-composables\":[\"enact-node\",\"enact-trace\"],\"n8n-composables-test\":[\"enact-node\",\"enact-trace\"],\"n8n-config\":[\"enact-node\",\"enact-trace\"],\"n8n-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-containers\":[\"enact-node\",\"enact-trace\"],\"n8n-containers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-core\":[\"enact-node\",\"enact-trace\"],\"n8n-core-test\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt-test\":[\"enact-node\",\"enact-trace\"],\"n8n-db-schema_check\":[\"enact-trace\"],\"n8n-db-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"n8n-decorators\":[\"enact-node\",\"enact-trace\"],\"n8n-decorators-test\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-di\":[\"enact-node\",\"enact-trace\"],\"n8n-di-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-integration\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-errors\":[\"enact-node\",\"enact-trace\"],\"n8n-errors-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n-test\":[\"enact-node\",\"enact-trace\"],\"n8n-imap\":[\"enact-node\",\"enact-trace\"],\"n8n-imap-test\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth-test\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai-test\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod-test\":[\"enact-node\",\"enact-trace\"],\"n8n-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-test\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility-test\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rig\":[\"enact-node\",\"enact-trace\"],\"n8n-rig-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stores\":[\"enact-node\",\"enact-trace\"],\"n8n-stores-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner-python\":[\"enact-trace\"],\"n8n-task-runner-python-test\":[\"enact-trace\"],\"n8n-task-runner-test\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact-test\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament-test\":[\"enact-node\",\"enact-trace\"],\"n8n-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk-test\":[\"enact-node\",\"enact-trace\"],\"nodes-base\":[\"enact-node\",\"enact-trace\"],\"nodes-base-integration\":[\"enact-node\",\"enact-trace\"],\"nodes-base-test\":[\"enact-node\",\"enact-trace\"],\"playwright-dev_server_smoke\":[\"enact-trace\"],\"playwright-test\":[\"e2e-footprint.mjs\"]}"
+        ENACT_GATE_SCOPE_RECORDERS: "{\"base\":[\"enact-node\",\"enact-trace\"],\"base-test\":[\"enact-node\",\"enact-trace\"],\"cli-migrate\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"cli-migrate_sqlite\":[\"enact-trace\"],\"cli-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"frontend\":[\"enact-node\",\"enact-trace\"],\"frontend-test\":[\"enact-node\",\"enact-trace\"],\"n8n-agents\":[\"enact-node\",\"enact-trace\"],\"n8n-agents-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types-test\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services-test\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-test\":[\"enact-node\",\"enact-trace\"],\"n8n-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-test\":[\"enact-node\",\"enact-trace\"],\"n8n-composables\":[\"enact-node\",\"enact-trace\"],\"n8n-composables-test\":[\"enact-node\",\"enact-trace\"],\"n8n-config\":[\"enact-node\",\"enact-trace\"],\"n8n-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-containers\":[\"enact-node\",\"enact-trace\"],\"n8n-containers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-core\":[\"enact-node\",\"enact-trace\"],\"n8n-core-test\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt-test\":[\"enact-node\",\"enact-trace\"],\"n8n-db-schema_check\":[\"enact-trace\"],\"n8n-db-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"n8n-decorators\":[\"enact-node\",\"enact-trace\"],\"n8n-decorators-test\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-di\":[\"enact-node\",\"enact-trace\"],\"n8n-di-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-integration\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-errors\":[\"enact-node\",\"enact-trace\"],\"n8n-errors-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n-test\":[\"enact-node\",\"enact-trace\"],\"n8n-imap\":[\"enact-node\",\"enact-trace\"],\"n8n-imap-test\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth-test\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai-test\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod-test\":[\"enact-node\",\"enact-trace\"],\"n8n-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-test\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility-test\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rig\":[\"enact-node\",\"enact-trace\"],\"n8n-rig-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stores\":[\"enact-node\",\"enact-trace\"],\"n8n-stores-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner-python\":[\"enact-trace\"],\"n8n-task-runner-python-test\":[\"enact-trace\"],\"n8n-task-runner-test\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact-test\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament-test\":[\"enact-node\",\"enact-trace\"],\"n8n-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk-test\":[\"enact-node\",\"enact-trace\"],\"nodes-base\":[\"enact-node\",\"enact-trace\"],\"nodes-base-integration\":[\"enact-node\",\"enact-trace\"],\"nodes-base-test\":[\"enact-node\",\"enact-trace\"],\"playwright-dev_server_smoke\":[\"enact-trace\"],\"playwright-test\":[\"e2e-footprint.mjs\"],\"playwright-unit\":[\"enact-node\",\"enact-trace\"]}"
         ENACT_GATE_STAGE_0_RESULT: ${{ needs.test.result }}
         ENACT_GATE_STAGE_1_RESULT: ${{ needs.build-outputs--n8n-db--build.result }}
         ENACT_GATE_STAGE_2_RESULT: ${{ needs.build-outputs-cli--build.result }}
@@ -1678,32 +1801,89 @@ jobs:
       timeout-minutes: 5
       run: |
         set -euo pipefail
-        arch=$(uname -m)
-        case "$arch" in
-          x86_64|aarch64) ;;
-          arm64) arch=aarch64 ;;
-          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        case "$(uname -m)" in
+          aarch64|arm64)
+            P=linux-aarch64
+            S_enact="ae5a0d98ffd56f0076df7938da05f997c0a9140f2500313578cb0e93f54bec01"
+            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            ;;
+          *)
+            P=linux-x86_64
+            S_enact="ab8f75bccdc8da40143e947e94c242df557809fa319d031e3405ab6f56c5607d"
+            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
+            S_loader="9da81eb221395af07af22ad2098c1c89dc3cfb1b1ee6a44884355a8410f902e4"
+            ;;
         esac
-        mkdir -p "bin/linux-${arch}"
-        base="https://github.com/tonky/n8n/releases/download/enact-bin-7bf3b4dff3a4409e"
-        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
-        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
-        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
-        _enact_fetch_rc=0
-        wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
-        [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
-        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
+        tag="enact-bin-4d324ccdd09f5cc3"
+        base="https://github.com/tonky/n8n/releases/download/$tag"
+        dest="${ENACT_BINARIES_DIR:?}/$P"
+        mkdir -p "$dest"
+        verify_bins() {
+          local d="$1"
+          printf '%s  %s
+        %s  %s
+        %s  %s
+        ' "$S_enact" "$d/enact" "$S_enve" "$d/enve" "$S_loader" "$d/enact-ebpf-loader" | sha256sum -c --quiet -
+        }
+        if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+          cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+          mkdir -p "$cdir"
+          (
+            flock -x 9
+            if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+              rm -f "$cdir/.complete"
+              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              _enact_fetch_rc=0
+              wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+              [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+              chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
+              mv -f "$cdir/enact.tmp"             "$cdir/enact"
+              mv -f "$cdir/enve.tmp"              "$cdir/enve"
+              mv -f "$cdir/enact-ebpf-loader.tmp" "$cdir/enact-ebpf-loader"
+              verify_bins "$cdir"
+              touch "$cdir/.complete"
+            fi
+          ) 9>"$cdir/.lock"
+          cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+        else
+          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          _enact_fetch_rc=0
+          wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+          [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+          chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+        fi
+        verify_bins "$dest"
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Install committed enact & enve builds
       run: |
         P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
-        E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
-        [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
-        [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
-        chmod +x "$E" 2>/dev/null || true
-        "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
-        "$E" ci install-binaries
+        if [ -n "${ENACT_BINARIES_DIR:-}" ]; then
+          E="$ENACT_BINARIES_DIR/$P/enact"
+          [ -f "$E" ] || E="$ENACT_BINARIES_DIR/enact"
+          [ -f "$E" ] || { echo "::error title=No fetched enact for $P::expected enact in $ENACT_BINARIES_DIR/$P/enact or $ENACT_BINARIES_DIR/enact"; exit 1; }
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No fetched enact for $P::$E does not run on this $P runner"; exit 1; }
+          "$E" ci install-binaries --dir "$ENACT_BINARIES_DIR"
+        else
+          E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+          [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+          [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+          "$E" ci install-binaries
+        fi
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Ensure enve & enact CLI on PATH
       id: setup-runner
       run: enact ci setup-runner
@@ -1779,7 +1959,7 @@ jobs:
     name: Run Tests
     needs:
     - detect
-    if: ${{ needs.detect.outputs.matrix != '{"include":[]}' && needs.detect.outputs.matrix != '[]' && needs.detect.outputs.matrix != '' }}
+    if: ${{ needs.detect.outputs.matrix != '{"include":[]}' && needs.detect.outputs.matrix != '[]' && needs.detect.outputs.matrix != '' && !(github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true') }}
     uses: ./.github/workflows/enact-ci-matrix.yml
     with:
       control_checkout_sha: ${{ inputs.control_checkout_sha }}
@@ -1803,7 +1983,7 @@ jobs:
     - detect
     - build-outputs--n8n-db--build
     - build-outputs-cli--build
-    if: ${{ !cancelled() && !failure() && needs.detect.outputs.built__n8n_db__build_cli__build != '{"include":[]}' && needs.detect.outputs.built__n8n_db__build_cli__build != '[]' && needs.detect.outputs.built__n8n_db__build_cli__build != '' }}
+    if: ${{ !cancelled() && !failure() && needs.detect.outputs.built__n8n_db__build_cli__build != '{"include":[]}' && needs.detect.outputs.built__n8n_db__build_cli__build != '[]' && needs.detect.outputs.built__n8n_db__build_cli__build != '' && !(github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true') }}
     uses: ./.github/workflows/enact-ci-matrix.yml
     with:
       control_checkout_sha: ${{ inputs.control_checkout_sha }}
@@ -1828,7 +2008,7 @@ jobs:
     - build-outputs--n8n-db--build
     - build-outputs-cli--build
     - build-outputs-playwright--build
-    if: ${{ !cancelled() && !failure() && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '{"include":[]}' && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '[]' && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '' }}
+    if: ${{ !cancelled() && !failure() && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '{"include":[]}' && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '[]' && needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build != '' && !(github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true') }}
     uses: ./.github/workflows/enact-ci-matrix.yml
     with:
       control_checkout_sha: ${{ inputs.control_checkout_sha }}
@@ -1845,9 +2025,15 @@ jobs:
     secrets: inherit
   warm-hosted-caches:
     name: Warm Hosted L1 Caches
+    permissions:
+      actions: write
+      contents: read
     if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
+    concurrency:
+      group: warm-l1-linux-x64
+      cancel-in-progress: false
     steps:
     - name: Probe Runner Caches
       id: runner_caches
@@ -2557,32 +2743,89 @@ jobs:
       timeout-minutes: 5
       run: |
         set -euo pipefail
-        arch=$(uname -m)
-        case "$arch" in
-          x86_64|aarch64) ;;
-          arm64) arch=aarch64 ;;
-          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        case "$(uname -m)" in
+          aarch64|arm64)
+            P=linux-aarch64
+            S_enact="ae5a0d98ffd56f0076df7938da05f997c0a9140f2500313578cb0e93f54bec01"
+            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            ;;
+          *)
+            P=linux-x86_64
+            S_enact="ab8f75bccdc8da40143e947e94c242df557809fa319d031e3405ab6f56c5607d"
+            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
+            S_loader="9da81eb221395af07af22ad2098c1c89dc3cfb1b1ee6a44884355a8410f902e4"
+            ;;
         esac
-        mkdir -p "bin/linux-${arch}"
-        base="https://github.com/tonky/n8n/releases/download/enact-bin-7bf3b4dff3a4409e"
-        curl -fsSL "$base/enact-linux-${arch}" -o "bin/linux-${arch}/enact" & _enact_fetch_p1=$!
-        curl -fsSL "$base/enve-linux-${arch}" -o "bin/linux-${arch}/enve" & _enact_fetch_p2=$!
-        curl -fsSL "$base/enact-ebpf-loader-linux-${arch}" -o "bin/linux-${arch}/enact-ebpf-loader" & _enact_fetch_p3=$!
-        _enact_fetch_rc=0
-        wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
-        wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
-        [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
-        chmod +x "bin/linux-${arch}/enact" "bin/linux-${arch}/enve" "bin/linux-${arch}/enact-ebpf-loader"
+        tag="enact-bin-4d324ccdd09f5cc3"
+        base="https://github.com/tonky/n8n/releases/download/$tag"
+        dest="${ENACT_BINARIES_DIR:?}/$P"
+        mkdir -p "$dest"
+        verify_bins() {
+          local d="$1"
+          printf '%s  %s
+        %s  %s
+        %s  %s
+        ' "$S_enact" "$d/enact" "$S_enve" "$d/enve" "$S_loader" "$d/enact-ebpf-loader" | sha256sum -c --quiet -
+        }
+        if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+          cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+          mkdir -p "$cdir"
+          (
+            flock -x 9
+            if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+              rm -f "$cdir/.complete"
+              curl -fsSL "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              _enact_fetch_rc=0
+              wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+              [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+              chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
+              mv -f "$cdir/enact.tmp"             "$cdir/enact"
+              mv -f "$cdir/enve.tmp"              "$cdir/enve"
+              mv -f "$cdir/enact-ebpf-loader.tmp" "$cdir/enact-ebpf-loader"
+              verify_bins "$cdir"
+              touch "$cdir/.complete"
+            fi
+          ) 9>"$cdir/.lock"
+          cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+        else
+          curl -fsSL "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          _enact_fetch_rc=0
+          wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+          [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+          chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+        fi
+        verify_bins "$dest"
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Install committed enact & enve builds
       run: |
         P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
-        E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
-        [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
-        [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
-        chmod +x "$E" 2>/dev/null || true
-        "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
-        "$E" ci install-binaries
+        if [ -n "${ENACT_BINARIES_DIR:-}" ]; then
+          E="$ENACT_BINARIES_DIR/$P/enact"
+          [ -f "$E" ] || E="$ENACT_BINARIES_DIR/enact"
+          [ -f "$E" ] || { echo "::error title=No fetched enact for $P::expected enact in $ENACT_BINARIES_DIR/$P/enact or $ENACT_BINARIES_DIR/enact"; exit 1; }
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No fetched enact for $P::$E does not run on this $P runner"; exit 1; }
+          "$E" ci install-binaries --dir "$ENACT_BINARIES_DIR"
+        else
+          E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+          [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+          [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+          "$E" ci install-binaries
+        fi
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Ensure enve & enact CLI on PATH
       id: setup-runner
       run: enact ci setup-runner

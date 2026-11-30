@@ -232,7 +232,7 @@ pipeline: schema.#Pipeline & {
 	]
 
 	caches: {
-		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "integration", "migrate", "migrate_sqlite"]}}
+		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "unit", "integration", "migrate", "migrate_sqlite"]}}
 		node_build:        {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
 	}
 
@@ -405,6 +405,8 @@ pipeline: schema.#Pipeline & {
 
 		"nodes-base": {
 			let P = _packages["nodes-base"]
+			resources:        {cpus: 2.0, memory_mb: 6144}
+			record_resources: {cpus: 4.0, memory_mb: 8192}
 			let Services = {kafka: n8n.services.kafka, mysql: n8n.services.mysql}
 			// Its services are the integration job's: the unit suite starts none.
 			services: Services
@@ -807,9 +809,10 @@ pipeline: schema.#Pipeline & {
 					reason: "100% of tests in the spec are unconditionally disabled upstream via file-level test.fixme or test.skip"
 				}]
 				#dir:   P.dir
-				#tests: [P.dir + "/tests/**/*.spec.ts", P.dir + "/**/*.test.{ts,mjs}"]
+				#tests: [P.dir + "/tests/**/*.spec.ts"]
 				#ignore: [
 					P.dir + "/tests/dev-server-smoke/**/*.spec.ts",
+					P.dir + "/**/*.test.{ts,mjs}",
 					for g in _notRun for t in g.tests if !strings.Contains(t, "::") {t},
 				]
 				exclude: [P.dir + "/tests/dev-server-smoke/**/*.spec.ts"]
@@ -909,6 +912,22 @@ pipeline: schema.#Pipeline & {
 							unset_env: _unsetPgEnv
 						},
 					]
+				}
+				unit: {
+					name:             "Unit Tests"
+					services:         false
+					environment_file: ".enact/environments/checks/enve.cue"
+					recorder:         "own_linux"
+					recorded_by:      ["enact-node"]
+					shards:           1
+					resources:        {cpus: 2.0, memory_mb: 4096}
+					record_resources: {cpus: 2.0, memory_mb: 4096}
+					target_scope: _target_scope & {
+						#dir:    P.dir
+						#tests:  [P.dir + "/**/*.test.{ts,mjs}"]
+						#ignore: [P.dir + "/tests/**/*.spec.ts"]
+					}
+					tasks: [{name: "Run Unit Tests", command: _vitest}]
 				}
 				test: {
 					name:  "Test"
