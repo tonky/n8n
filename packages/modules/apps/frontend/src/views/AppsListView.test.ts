@@ -297,20 +297,35 @@ describe('AppsListView', () => {
 	});
 
 	it('drops a response that is still in flight when a new fetch is scheduled', async () => {
-		sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '1');
-		let resolveFirst: (value: { data: AppResponse[]; count: number }) => void = () => {};
-		vi.mocked(listApps).mockImplementationOnce(
-			async () => await new Promise((resolve) => (resolveFirst = resolve)),
-		);
-		const { getByTestId, queryAllByTestId } = renderComponent();
+		vi.useFakeTimers();
+		try {
+			sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '1');
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			let resolveFirst: (value: { data: AppResponse[]; count: number }) => void = () => {};
+			let resolveSecond: (value: { data: AppResponse[]; count: number }) => void = () => {};
+			vi.mocked(listApps)
+				.mockImplementationOnce(
+					async () => await new Promise((resolve) => (resolveFirst = resolve)),
+				)
+				.mockImplementationOnce(
+					async () => await new Promise((resolve) => (resolveSecond = resolve)),
+				);
+			const { getByTestId, queryAllByTestId } = renderComponent();
 
-		await userEvent.click(getByTestId('sort'));
-		resolveFirst({ data: [app('1'), app('2'), app('3')], count: 3 });
-		await new Promise((resolve) => setTimeout(resolve, 0));
+			await user.click(getByTestId('sort'));
+			resolveFirst({ data: [app('1'), app('2'), app('3')], count: 3 });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listApps).toHaveBeenCalledTimes(1);
+			expect(queryAllByTestId('app-card')).toHaveLength(0);
 
-		expect(queryAllByTestId('app-card')).toHaveLength(0);
-		await waitFor(() => expect(queryAllByTestId('app-card')).toHaveLength(2));
-		expect(listApps).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(listApps).toHaveBeenCalledTimes(2);
+			resolveSecond({ data: [app('1'), app('2')], count: 2 });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(queryAllByTestId('app-card')).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('removes the deleted card when loading the previous page fails', async () => {
