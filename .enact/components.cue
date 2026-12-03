@@ -265,6 +265,19 @@ pipeline: schema.#Pipeline & {
 				"helpers/repair-node-modules.sh", "helpers/pnpm-store.sh",
 				"helpers/build-workspace-deps.sh", "helpers/schema-docs-postgres.mjs", "helpers/trace/**",
 			]
+		}
+
+		// Leaf component for workspace-recursive integrity, boundaries, formatting, and
+		// packaging checks (`pnpm format:check`, `pnpm -r pack --dry-run`, `n8n-node-dev^...`).
+		// Kept separate from `js-root` so narrow package components do not inherit `packages/**`.
+		"workspace-lint": {
+			name: "workspace-lint", title: "Workspace Integrity, Formatting & Packaging", technology: "typescript", root: "."
+			environment_file: ".enact/environments/checks/enve.cue"
+			depends_on: ["js-root"]
+			workspace_scope: {
+				include_dependencies: true
+				include: ["packages"]
+			}
 			jobs: lint: {
 				name:      "Workspace Integrity, Boundaries, Formatting & Packaging"
 				direct:    true
