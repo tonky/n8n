@@ -211,7 +211,9 @@ describe('MySQL Integration - Database parameter', () => {
 	const rootCredentials = (): MysqlNodeCredentials => ({
 		...credentials,
 		user: 'root',
-		password: process.env.N8N_TEST_MYSQL_HOST ? (process.env.N8N_TEST_MYSQL_ROOT_PASSWORD ?? '') : 'root_password',
+		password: process.env.N8N_TEST_MYSQL_HOST
+			? (process.env.N8N_TEST_MYSQL_ROOT_PASSWORD ?? '')
+			: 'root_password',
 	});
 
 	const run = async (params: IDataObject, creds: MysqlNodeCredentials) =>
