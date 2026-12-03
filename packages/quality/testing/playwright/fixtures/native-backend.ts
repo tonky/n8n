@@ -19,7 +19,7 @@ export function nativeBackendUrl(env: NodeJS.ProcessEnv = process.env): string |
 
 /** Native registration is deliberately narrower than the upstream service catalog. */
 export function nativeProxyCapability(config: N8NConfig): boolean {
-	return (config.services?.length ?? 0) > 0 && config.services!.every(name => name === 'proxy');
+	return (config.services?.length ?? 0) > 0 && config.services!.every((name) => name === 'proxy');
 }
 
 /** Real helper registry: absent capabilities fail instead of resembling a container. */
@@ -33,7 +33,12 @@ export async function nativeBackendServices(config: N8NConfig): Promise<ServiceH
 		const raw = process.env.ENACT_NATIVE_PROXY_URL;
 		if (!raw) throw new Error('Native proxy capability requires ENACT_NATIVE_PROXY_URL');
 		const url = new URL(raw);
-		if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) {
+		if (
+			url.protocol !== 'http:' ||
+			!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
+			url.username ||
+			url.password
+		) {
 			throw new Error('Native proxy requires an allocated loopback HTTP endpoint');
 		}
 		helpers.proxy = new ProxyServer(url.origin, resolve(__dirname, '../expectations'));

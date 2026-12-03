@@ -26,6 +26,7 @@ pipeline: schema.#Pipeline & {
 	}
 	ci: {
 		gate:           true
+		plan_artifact:  true
 		soft_placement: {fallback_seconds: 15}
 		scheduler: {makespan_tolerance: 1.05}
 		history: {workflow: ".github/workflows/enact-ci.yml"}
@@ -53,18 +54,18 @@ pipeline: schema.#Pipeline & {
 				case "$(uname -m)" in
 				  aarch64|arm64)
 				    P=linux-aarch64
-				    S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
-				    S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+				    S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+				    S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
 				    S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
 				    ;;
 				  *)
 				    P=linux-x86_64
-				    S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
-				    S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
-				    S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
+				    S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+				    S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
+				    S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
 				    ;;
 				esac
-				tag="enact-bin-0a47f420b3649433"
+				tag="enact-bin-76b65a827eca84c3"
 				base="https://github.com/tonky/n8n/releases/download/$tag"
 				dest="${ENACT_BINARIES_DIR:?}/$P"
 				mkdir -p "$dest"

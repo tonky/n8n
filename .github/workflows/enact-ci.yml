@@ -119,8 +119,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds__n8n_db__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -143,8 +145,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds_cli__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -168,8 +172,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds_playwright__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -198,7 +204,11 @@ jobs:
       gate_packed_members: ${{ steps.diff.outputs.gate_packed_members }}
       history_input_artifact: ${{ steps.history_restore.outputs.artifact }}
       matrix: ${{ steps.diff.outputs.matrix }}
+      plan_artifact_id: ${{ steps.upload_plan.outputs.artifact-id }}
+      plan_artifact_name: ${{ steps.diff.outputs.plan_artifact_name }}
+      plan_sha256: ${{ steps.diff.outputs.plan_sha256 }}
       reach_map_ready: ${{ steps.diff.outputs.reach_map_ready }}
+      recording_reach_ready: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' }}
       shard_manifest_artifact_id: ${{ steps.upload_shard_manifest.outputs.artifact-id }}
     steps:
     - name: Probe Runner Caches
@@ -578,18 +588,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
-            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+            S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
-            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
-            S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
+            S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+            S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
+            S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
             ;;
         esac
-        tag="enact-bin-0a47f420b3649433"
+        tag="enact-bin-76b65a827eca84c3"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -880,6 +890,47 @@ jobs:
           ${{ runner.temp }}/enact-history-input/snapshot.json
           ${{ runner.temp }}/enact-history-input/snapshot.manifest.json
         retention-days: "14"
+    - name: Seed PR Recording Reach Map
+      id: pr-reach-seed
+      if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.repository_id }}
+      continue-on-error: true
+      run: |-
+        if [ -n "${GITHUB_WORKSPACE:-}" ] && [ -d "${GITHUB_WORKSPACE}" ]; then
+          cd "${GITHUB_WORKSPACE}"
+        fi
+        rm -rf "$RUNNER_TEMP/enact-recording-reach"
+        mkdir -p "$RUNNER_TEMP/enact-recording-reach"
+        base_arg=()
+        if [ -n "${ENACT_REACH_FILE:-}" ] && [ -f "$ENACT_REACH_FILE" ]; then
+          base_arg=(--base-reach-file "$ENACT_REACH_FILE")
+        fi
+        enact ci pr-reach-seed \
+          --repo "$GITHUB_REPOSITORY" \
+          --repository-id "$GITHUB_REPOSITORY_ID" \
+          --head-repository-id "$ENACT_HEAD_REPO_ID" \
+          --same-repo-pr "$ENACT_SAME_REPO_PR" \
+          --run-id "$GITHUB_RUN_ID" \
+          --pr-number "$ENACT_PR_NUMBER" \
+          --head-branch "$ENACT_HEAD_BRANCH" \
+          --workflow-id "$ENACT_WORKFLOW_ID" \
+          --head-sha "$ENACT_HEAD_SHA" \
+          "${base_arg[@]}" \
+          --out-reach-file "$RUNNER_TEMP/enact-recording-reach/map.bin" \
+          --scope-recorders-json "$ENACT_SCOPE_RECORDERS_JSON"
+        if [ -s "$RUNNER_TEMP/enact-recording-reach/map.bin" ]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        ENACT_HEAD_BRANCH: ${{ github.head_ref }}
+        ENACT_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+        ENACT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        ENACT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        ENACT_SAME_REPO_PR: "true"
+        ENACT_SCOPE_RECORDERS_JSON: "{\"base\":[\"enact-node\",\"enact-trace\"],\"base-test\":[\"enact-node\",\"enact-trace\"],\"cli-migrate\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"cli-migrate_sqlite\":[\"enact-trace\"],\"cli-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"frontend\":[\"enact-node\",\"enact-trace\"],\"frontend-test\":[\"enact-node\",\"enact-trace\"],\"n8n-agents\":[\"enact-node\",\"enact-trace\"],\"n8n-agents-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-utilities-test\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-ai-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types\":[\"enact-node\",\"enact-trace\"],\"n8n-api-types-test\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-app-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-common-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-code-sandbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-data-table-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-durable-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-ledger-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-execution-limits-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-quick-connect-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-module-workflow-builder-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-network-test\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services\":[\"enact-node\",\"enact-trace\"],\"n8n-backend-services-test\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage\":[\"enact-node\",\"enact-trace\"],\"n8n-blob-storage-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-hub-test\":[\"enact-node\",\"enact-trace\"],\"n8n-chat-test\":[\"enact-node\",\"enact-trace\"],\"n8n-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2\":[\"enact-node\",\"enact-trace\"],\"n8n-client-oauth2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health\":[\"enact-node\",\"enact-trace\"],\"n8n-code-health-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js\":[\"enact-node\",\"enact-trace\"],\"n8n-code-runtime-js-test\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract\":[\"enact-node\",\"enact-trace\"],\"n8n-code-task-contract-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-sql-test\":[\"enact-node\",\"enact-trace\"],\"n8n-codemirror-lang-test\":[\"enact-node\",\"enact-trace\"],\"n8n-composables\":[\"enact-node\",\"enact-trace\"],\"n8n-composables-test\":[\"enact-node\",\"enact-trace\"],\"n8n-config\":[\"enact-node\",\"enact-trace\"],\"n8n-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-containers\":[\"enact-node\",\"enact-trace\"],\"n8n-containers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-core\":[\"enact-node\",\"enact-trace\"],\"n8n-core-test\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt\":[\"enact-node\",\"enact-trace\"],\"n8n-crdt-test\":[\"enact-node\",\"enact-trace\"],\"n8n-db-schema_check\":[\"enact-trace\"],\"n8n-db-test\":[\"enact-node\",\"enact-trace\",\"n8n-services\"],\"n8n-decorators\":[\"enact-node\",\"enact-trace\"],\"n8n-decorators-test\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-di\":[\"enact-node\",\"enact-trace\"],\"n8n-di-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-integration\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-parity-test\":[\"enact-node\",\"enact-trace\"],\"n8n-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-errors\":[\"enact-node\",\"enact-trace\"],\"n8n-errors-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-community-nodes-test\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system\":[\"enact-node\",\"enact-trace\"],\"n8n-eslint-plugin-design-system-test\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime\":[\"enact-node\",\"enact-trace\"],\"n8n-expression-runtime-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-constants-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-api-keys-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-engine-v2-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-html-display-mode-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-inbox-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-insights-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-instance-registry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-servers-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-mcp-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-otel-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-promotions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-roles-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-sdk-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-self-healing-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-module-type-availability-policies-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-test-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-frontend-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n\":[\"enact-node\",\"enact-trace\"],\"n8n-i18n-test\":[\"enact-node\",\"enact-trace\"],\"n8n-imap\":[\"enact-node\",\"enact-trace\"],\"n8n-imap-test\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth\":[\"enact-node\",\"enact-trace\"],\"n8n-inbound-auth-test\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai\":[\"enact-node\",\"enact-trace\"],\"n8n-instance-ai-test\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod\":[\"enact-node\",\"enact-trace\"],\"n8n-json-schema-to-zod-test\":[\"enact-node\",\"enact-trace\"],\"n8n-leases\":[\"enact-node\",\"enact-trace\"],\"n8n-leases-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-apps-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-extension-test\":[\"enact-node\",\"enact-trace\"],\"n8n-mcp-browser-test\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-module-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-node-codegen-test\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain\":[\"enact-node\",\"enact-trace\"],\"n8n-n8n-nodes-langchain-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli\":[\"enact-node\",\"enact-trace\"],\"n8n-node-cli-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev\":[\"enact-node\",\"enact-trace\"],\"n8n-node-dev-test\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility\":[\"enact-node\",\"enact-trace\"],\"n8n-node-engine-compatibility-test\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions\":[\"enact-node\",\"enact-trace\"],\"n8n-permissions-test\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor\":[\"enact-node\",\"enact-trace\"],\"n8n-playwright-janitor-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client\":[\"enact-node\",\"enact-trace\"],\"n8n-rest-api-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rig\":[\"enact-node\",\"enact-trace\"],\"n8n-rig-test\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine\":[\"enact-node\",\"enact-trace\"],\"n8n-rules-engine-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package\":[\"enact-node\",\"enact-trace\"],\"n8n-scan-community-package-test\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler\":[\"enact-node\",\"enact-trace\"],\"n8n-scheduler-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stores\":[\"enact-node\",\"enact-trace\"],\"n8n-stores-test\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config\":[\"enact-node\",\"enact-trace\"],\"n8n-stylelint-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client\":[\"enact-node\",\"enact-trace\"],\"n8n-syslog-client-test\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner\":[\"enact-node\",\"enact-trace\"],\"n8n-task-runner-python\":[\"enact-trace\"],\"n8n-task-runner-python-test\":[\"enact-trace\"],\"n8n-task-runner-test\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry\":[\"enact-node\",\"enact-trace\"],\"n8n-telemetry-test\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact\":[\"enact-node\",\"enact-trace\"],\"n8n-test-impact-test\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament\":[\"enact-node\",\"enact-trace\"],\"n8n-tournament-test\":[\"enact-node\",\"enact-trace\"],\"n8n-utils\":[\"enact-node\",\"enact-trace\"],\"n8n-utils-test\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config\":[\"enact-node\",\"enact-trace\"],\"n8n-vitest-config-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-engine-check-test\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk\":[\"enact-node\",\"enact-trace\"],\"n8n-workflow-sdk-test\":[\"enact-node\",\"enact-trace\"],\"nodes-base\":[\"enact-node\",\"enact-trace\"],\"nodes-base-integration\":[\"enact-node\",\"enact-trace\"],\"nodes-base-test\":[\"enact-node\",\"enact-trace\"],\"playwright-dev_server_smoke\":[\"enact-trace\"],\"playwright-test\":[\"e2e-footprint.mjs\"],\"playwright-unit\":[\"enact-node\",\"enact-trace\"]}"
+        ENACT_WORKFLOW_ID: .github/workflows/enact-ci.yml
+        GH_TOKEN: ${{ github.token }}
     - name: Compute Affected Component Matrix
       id: diff
       run: |-
@@ -888,7 +939,11 @@ jobs:
         fi
         RESOLVED=$(enact ci resolve-base) || exit
         eval "$RESOLVED"
-        MATRIX=$(enact ci matrix --pipeline .enact --workflow ci --github-output "$GITHUB_OUTPUT" --reach-hand-off "$RUNNER_TEMP/enact-reach" --selection-record .enact/state/selection.json --shard-manifest "$RUNNER_TEMP/enact-shard-manifest" "$@" --format json) || {
+        REC_REACH_ARGS=()
+        if [ "${ENACT_PR_REACH_SEED_READY:-}" = true ] && [ -s "$RUNNER_TEMP/enact-recording-reach/map.bin" ]; then
+          REC_REACH_ARGS=(--recording-reach-file "$RUNNER_TEMP/enact-recording-reach/map.bin")
+        fi
+        MATRIX=$(enact ci matrix --pipeline .enact --workflow ci --github-output "$GITHUB_OUTPUT" --reach-hand-off "$RUNNER_TEMP/enact-reach" --selection-record .enact/state/selection.json --shard-manifest "$RUNNER_TEMP/enact-shard-manifest" --plan-artifact "$RUNNER_TEMP/enact-plan/enact-plan.json" "${REC_REACH_ARGS[@]}" "$@" --format json) || {
           status=$?
           if [ "$status" -ge 128 ]; then
             echo "::error::enact ci matrix terminated by signal/OOM (exit $status)" >&2
@@ -991,6 +1046,7 @@ jobs:
         ENACT_PIN_HISTORY_SHA256: ${{ inputs.pin_history_sha256 }}
         ENACT_PIN_REACH_AGE_SHA256: ${{ inputs.pin_reach_age_sha256 }}
         ENACT_PIN_REACH_MAP_SHA256: ${{ inputs.pin_reach_map_sha256 }}
+        ENACT_PR_REACH_SEED_READY: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
         ENACT_RECORD: ${{ (github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && 'every' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch) && 'auto' || 'off' }}
         ENACT_SAME_REPO_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
@@ -1027,6 +1083,14 @@ jobs:
       env:
         ENACT_HANDOFF_ARTIFACT: enact-shard-manifest
         ENACT_HANDOFF_ARTIFACT_ID: ${{ steps.upload_shard_manifest.outputs.artifact-id }}
+    - name: Upload Task Plan Artifact
+      id: upload_plan
+      uses: actions/upload-artifact@v7
+      with:
+        if-no-files-found: error
+        name: ${{ steps.diff.outputs.plan_artifact_name }}
+        path: ${{ runner.temp }}/enact-plan/enact-plan.json
+        retention-days: "30"
     - name: Cache reach Handoff on the Receiving Host
       if: env.ENACT_HOST_CACHE != '' && steps.diff.outputs.reach_map_ready == 'true'
       continue-on-error: true
@@ -1042,6 +1106,15 @@ jobs:
         if-no-files-found: ignore
         name: enact-reach-map
         path: ${{ runner.temp }}/enact-reach
+        retention-days: "1"
+    - name: Upload PR Recording Reach Map
+      if: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        compression-level: "0"
+        name: enact-recording-reach-a${{ github.run_attempt }}
+        path: ${{ runner.temp }}/enact-recording-reach
         retention-days: "1"
   enact-gate:
     name: enact-gate
@@ -1075,18 +1148,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
-            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+            S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
-            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
-            S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
+            S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+            S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
+            S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
             ;;
         esac
-        tag="enact-bin-0a47f420b3649433"
+        tag="enact-bin-76b65a827eca84c3"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1159,6 +1232,7 @@ jobs:
       run: |
         set -eu
         fail=0
+        succeeded_non_matrix_stages=0
         expected_json="${ENACT_GATE_EXPECTED:-}"
         [ -n "$expected_json" ] || expected_json='{}'
         expected_shards="${ENACT_GATE_EXPECTED_SHARDS:-}"
@@ -1393,7 +1467,7 @@ jobs:
         recorded_scopes=""
         idle_scopes=""
         if [ -z "$expected_shards" ]; then
-          if [ "${ENACT_GATE_EMPTY_PLAN:-}" != "true" ]; then
+          if [ "${ENACT_GATE_EMPTY_PLAN:-}" != "true" ] && [ "${succeeded_non_matrix_stages:-0}" -eq 0 ]; then
             echo "::error::enact-gate: expected shard list is empty without affirmative empty_plan=true from detect" >&2
             fail=1
           fi
@@ -1562,7 +1636,7 @@ jobs:
         ENACT_GATE_EXPECTED_RECORDERS: "[]"
         ENACT_GATE_HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id || github.repository_id }}
         ENACT_GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        ENACT_GATE_NON_RECORDING_SCOPES: "[\"base-lint\",\"base-typecheck\",\"cli-build\",\"cli-lint\",\"cli-typecheck\",\"frontend-lint\",\"frontend-typecheck\",\"js-root\",\"n8n-agents-lint\",\"n8n-agents-typecheck\",\"n8n-ai-node-sdk\",\"n8n-ai-utilities-lint\",\"n8n-ai-utilities-typecheck\",\"n8n-ai-workflow-builder-lint\",\"n8n-ai-workflow-builder-typecheck\",\"n8n-api-types-lint\",\"n8n-api-types-typecheck\",\"n8n-app-sdk-lint\",\"n8n-app-sdk-typecheck\",\"n8n-backend-common-lint\",\"n8n-backend-common-typecheck\",\"n8n-backend-module-apps-lint\",\"n8n-backend-module-apps-typecheck\",\"n8n-backend-module-code-sandbox-lint\",\"n8n-backend-module-code-sandbox-typecheck\",\"n8n-backend-module-data-table-lint\",\"n8n-backend-module-data-table-typecheck\",\"n8n-backend-module-durable-leases-lint\",\"n8n-backend-module-durable-leases-typecheck\",\"n8n-backend-module-execution-ledger-lint\",\"n8n-backend-module-execution-ledger-typecheck\",\"n8n-backend-module-execution-limits-lint\",\"n8n-backend-module-execution-limits-typecheck\",\"n8n-backend-module-insights-lint\",\"n8n-backend-module-insights-typecheck\",\"n8n-backend-module-mcp-servers-lint\",\"n8n-backend-module-mcp-servers-typecheck\",\"n8n-backend-module-quick-connect-lint\",\"n8n-backend-module-quick-connect-typecheck\",\"n8n-backend-module-workflow-builder-lint\",\"n8n-backend-module-workflow-builder-typecheck\",\"n8n-backend-network-lint\",\"n8n-backend-network-typecheck\",\"n8n-backend-services-lint\",\"n8n-backend-services-typecheck\",\"n8n-backend-test-utils\",\"n8n-blob-storage-lint\",\"n8n-blob-storage-typecheck\",\"n8n-chat-hub-lint\",\"n8n-chat-hub-typecheck\",\"n8n-chat-lint\",\"n8n-chat-typecheck\",\"n8n-cli-lint\",\"n8n-cli-typecheck\",\"n8n-client-oauth2-lint\",\"n8n-client-oauth2-typecheck\",\"n8n-code-health-lint\",\"n8n-code-health-typecheck\",\"n8n-code-runtime-js-lint\",\"n8n-code-runtime-js-typecheck\",\"n8n-code-task-contract-lint\",\"n8n-code-task-contract-typecheck\",\"n8n-codemirror-lang-lint\",\"n8n-codemirror-lang-sql-lint\",\"n8n-codemirror-lang-sql-typecheck\",\"n8n-codemirror-lang-typecheck\",\"n8n-composables-lint\",\"n8n-composables-typecheck\",\"n8n-config-lint\",\"n8n-config-typecheck\",\"n8n-constants\",\"n8n-containers-lint\",\"n8n-containers-typecheck\",\"n8n-core-lint\",\"n8n-core-typecheck\",\"n8n-crdt-lint\",\"n8n-crdt-typecheck\",\"n8n-db-build\",\"n8n-db-lint\",\"n8n-db-typecheck\",\"n8n-decorators-lint\",\"n8n-decorators-typecheck\",\"n8n-design-system-lint\",\"n8n-design-system-typecheck\",\"n8n-di-lint\",\"n8n-di-typecheck\",\"n8n-efficiency\",\"n8n-engine-lint\",\"n8n-engine-parity-lint\",\"n8n-engine-parity-typecheck\",\"n8n-engine-typecheck\",\"n8n-errors-lint\",\"n8n-errors-typecheck\",\"n8n-eslint-config-typecheck\",\"n8n-eslint-plugin-community-nodes-lint\",\"n8n-eslint-plugin-community-nodes-typecheck\",\"n8n-eslint-plugin-design-system-lint\",\"n8n-eslint-plugin-design-system-typecheck\",\"n8n-expression-runtime-lint\",\"n8n-expression-runtime-typecheck\",\"n8n-extension-sdk\",\"n8n-frontend-constants-lint\",\"n8n-frontend-constants-typecheck\",\"n8n-frontend-module-api-keys-lint\",\"n8n-frontend-module-api-keys-typecheck\",\"n8n-frontend-module-apps-lint\",\"n8n-frontend-module-apps-typecheck\",\"n8n-frontend-module-engine-v2-lint\",\"n8n-frontend-module-engine-v2-typecheck\",\"n8n-frontend-module-html-display-mode-lint\",\"n8n-frontend-module-html-display-mode-typecheck\",\"n8n-frontend-module-inbox-lint\",\"n8n-frontend-module-inbox-typecheck\",\"n8n-frontend-module-insights-lint\",\"n8n-frontend-module-insights-typecheck\",\"n8n-frontend-module-instance-registry-lint\",\"n8n-frontend-module-instance-registry-typecheck\",\"n8n-frontend-module-mcp-lint\",\"n8n-frontend-module-mcp-servers-lint\",\"n8n-frontend-module-mcp-servers-typecheck\",\"n8n-frontend-module-mcp-typecheck\",\"n8n-frontend-module-otel-lint\",\"n8n-frontend-module-otel-typecheck\",\"n8n-frontend-module-promotions-lint\",\"n8n-frontend-module-promotions-typecheck\",\"n8n-frontend-module-roles-lint\",\"n8n-frontend-module-roles-typecheck\",\"n8n-frontend-module-sdk-lint\",\"n8n-frontend-module-sdk-typecheck\",\"n8n-frontend-module-self-healing-lint\",\"n8n-frontend-module-self-healing-typecheck\",\"n8n-frontend-module-type-availability-policies-lint\",\"n8n-frontend-module-type-availability-policies-typecheck\",\"n8n-frontend-test-utils-lint\",\"n8n-frontend-test-utils-typecheck\",\"n8n-frontend-utils-lint\",\"n8n-frontend-utils-typecheck\",\"n8n-frontend-vite-config\",\"n8n-hooks-api\",\"n8n-i18n-lint\",\"n8n-i18n-typecheck\",\"n8n-imap-lint\",\"n8n-imap-typecheck\",\"n8n-inbound-auth-lint\",\"n8n-inbound-auth-typecheck\",\"n8n-instance-ai-lint\",\"n8n-instance-ai-typecheck\",\"n8n-json-schema-to-zod-lint\",\"n8n-json-schema-to-zod-typecheck\",\"n8n-leases-lint\",\"n8n-leases-typecheck\",\"n8n-mcp-apps-lint\",\"n8n-mcp-apps-typecheck\",\"n8n-mcp-browser-extension-lint\",\"n8n-mcp-browser-extension-typecheck\",\"n8n-mcp-browser-lint\",\"n8n-mcp-browser-typecheck\",\"n8n-n8n-benchmark\",\"n8n-n8n-node-codegen-lint\",\"n8n-n8n-node-codegen-typecheck\",\"n8n-n8n-nodes-langchain-lint\",\"n8n-n8n-nodes-langchain-typecheck\",\"n8n-node-cli-lint\",\"n8n-node-cli-typecheck\",\"n8n-node-dev-lint\",\"n8n-node-dev-typecheck\",\"n8n-node-engine-compatibility-lint\",\"n8n-node-engine-compatibility-typecheck\",\"n8n-oxlint-config\",\"n8n-performance\",\"n8n-permissions-lint\",\"n8n-permissions-typecheck\",\"n8n-playwright-janitor-lint\",\"n8n-playwright-janitor-typecheck\",\"n8n-rest-api-client-lint\",\"n8n-rest-api-client-typecheck\",\"n8n-rig-lint\",\"n8n-rig-typecheck\",\"n8n-rules-engine-lint\",\"n8n-rules-engine-typecheck\",\"n8n-scan-community-package-typecheck\",\"n8n-scheduler-lint\",\"n8n-scheduler-typecheck\",\"n8n-stores-lint\",\"n8n-stores-typecheck\",\"n8n-storybook\",\"n8n-stylelint-config-typecheck\",\"n8n-syslog-client-lint\",\"n8n-syslog-client-typecheck\",\"n8n-task-runner-lint\",\"n8n-task-runner-python-lint\",\"n8n-task-runner-python-typecheck\",\"n8n-task-runner-typecheck\",\"n8n-telemetry-lint\",\"n8n-telemetry-typecheck\",\"n8n-test-impact-lint\",\"n8n-test-impact-typecheck\",\"n8n-tournament-lint\",\"n8n-tournament-typecheck\",\"n8n-typeorm\",\"n8n-utils-lint\",\"n8n-utils-typecheck\",\"n8n-vitest-config-typecheck\",\"n8n-workflow-engine-check-lint\",\"n8n-workflow-engine-check-typecheck\",\"n8n-workflow-sdk-lint\",\"n8n-workflow-sdk-typecheck\",\"nodes-base-lint\",\"nodes-base-typecheck\",\"playwright-build\",\"playwright-lint\",\"playwright-typecheck\"]"
+        ENACT_GATE_NON_RECORDING_SCOPES: "[\"base-lint\",\"base-typecheck\",\"cli-build\",\"cli-lint\",\"cli-typecheck\",\"frontend-lint\",\"frontend-typecheck\",\"n8n-agents-lint\",\"n8n-agents-typecheck\",\"n8n-ai-node-sdk\",\"n8n-ai-utilities-lint\",\"n8n-ai-utilities-typecheck\",\"n8n-ai-workflow-builder-lint\",\"n8n-ai-workflow-builder-typecheck\",\"n8n-api-types-lint\",\"n8n-api-types-typecheck\",\"n8n-app-sdk-lint\",\"n8n-app-sdk-typecheck\",\"n8n-backend-common-lint\",\"n8n-backend-common-typecheck\",\"n8n-backend-module-apps-lint\",\"n8n-backend-module-apps-typecheck\",\"n8n-backend-module-code-sandbox-lint\",\"n8n-backend-module-code-sandbox-typecheck\",\"n8n-backend-module-data-table-lint\",\"n8n-backend-module-data-table-typecheck\",\"n8n-backend-module-durable-leases-lint\",\"n8n-backend-module-durable-leases-typecheck\",\"n8n-backend-module-execution-ledger-lint\",\"n8n-backend-module-execution-ledger-typecheck\",\"n8n-backend-module-execution-limits-lint\",\"n8n-backend-module-execution-limits-typecheck\",\"n8n-backend-module-insights-lint\",\"n8n-backend-module-insights-typecheck\",\"n8n-backend-module-mcp-servers-lint\",\"n8n-backend-module-mcp-servers-typecheck\",\"n8n-backend-module-quick-connect-lint\",\"n8n-backend-module-quick-connect-typecheck\",\"n8n-backend-module-workflow-builder-lint\",\"n8n-backend-module-workflow-builder-typecheck\",\"n8n-backend-network-lint\",\"n8n-backend-network-typecheck\",\"n8n-backend-services-lint\",\"n8n-backend-services-typecheck\",\"n8n-backend-test-utils\",\"n8n-blob-storage-lint\",\"n8n-blob-storage-typecheck\",\"n8n-chat-hub-lint\",\"n8n-chat-hub-typecheck\",\"n8n-chat-lint\",\"n8n-chat-typecheck\",\"n8n-cli-lint\",\"n8n-cli-typecheck\",\"n8n-client-oauth2-lint\",\"n8n-client-oauth2-typecheck\",\"n8n-code-health-lint\",\"n8n-code-health-typecheck\",\"n8n-code-runtime-js-lint\",\"n8n-code-runtime-js-typecheck\",\"n8n-code-task-contract-lint\",\"n8n-code-task-contract-typecheck\",\"n8n-codemirror-lang-lint\",\"n8n-codemirror-lang-sql-lint\",\"n8n-codemirror-lang-sql-typecheck\",\"n8n-codemirror-lang-typecheck\",\"n8n-composables-lint\",\"n8n-composables-typecheck\",\"n8n-config-lint\",\"n8n-config-typecheck\",\"n8n-constants\",\"n8n-containers-lint\",\"n8n-containers-typecheck\",\"n8n-core-lint\",\"n8n-core-typecheck\",\"n8n-crdt-lint\",\"n8n-crdt-typecheck\",\"n8n-db-build\",\"n8n-db-lint\",\"n8n-db-typecheck\",\"n8n-decorators-lint\",\"n8n-decorators-typecheck\",\"n8n-design-system-lint\",\"n8n-design-system-typecheck\",\"n8n-di-lint\",\"n8n-di-typecheck\",\"n8n-efficiency\",\"n8n-engine-lint\",\"n8n-engine-parity-lint\",\"n8n-engine-parity-typecheck\",\"n8n-engine-typecheck\",\"n8n-errors-lint\",\"n8n-errors-typecheck\",\"n8n-eslint-config-typecheck\",\"n8n-eslint-plugin-community-nodes-lint\",\"n8n-eslint-plugin-community-nodes-typecheck\",\"n8n-eslint-plugin-design-system-lint\",\"n8n-eslint-plugin-design-system-typecheck\",\"n8n-expression-runtime-lint\",\"n8n-expression-runtime-typecheck\",\"n8n-extension-sdk\",\"n8n-frontend-constants-lint\",\"n8n-frontend-constants-typecheck\",\"n8n-frontend-module-api-keys-lint\",\"n8n-frontend-module-api-keys-typecheck\",\"n8n-frontend-module-apps-lint\",\"n8n-frontend-module-apps-typecheck\",\"n8n-frontend-module-engine-v2-lint\",\"n8n-frontend-module-engine-v2-typecheck\",\"n8n-frontend-module-html-display-mode-lint\",\"n8n-frontend-module-html-display-mode-typecheck\",\"n8n-frontend-module-inbox-lint\",\"n8n-frontend-module-inbox-typecheck\",\"n8n-frontend-module-insights-lint\",\"n8n-frontend-module-insights-typecheck\",\"n8n-frontend-module-instance-registry-lint\",\"n8n-frontend-module-instance-registry-typecheck\",\"n8n-frontend-module-mcp-lint\",\"n8n-frontend-module-mcp-servers-lint\",\"n8n-frontend-module-mcp-servers-typecheck\",\"n8n-frontend-module-mcp-typecheck\",\"n8n-frontend-module-otel-lint\",\"n8n-frontend-module-otel-typecheck\",\"n8n-frontend-module-promotions-lint\",\"n8n-frontend-module-promotions-typecheck\",\"n8n-frontend-module-roles-lint\",\"n8n-frontend-module-roles-typecheck\",\"n8n-frontend-module-sdk-lint\",\"n8n-frontend-module-sdk-typecheck\",\"n8n-frontend-module-self-healing-lint\",\"n8n-frontend-module-self-healing-typecheck\",\"n8n-frontend-module-type-availability-policies-lint\",\"n8n-frontend-module-type-availability-policies-typecheck\",\"n8n-frontend-test-utils-lint\",\"n8n-frontend-test-utils-typecheck\",\"n8n-frontend-utils-lint\",\"n8n-frontend-utils-typecheck\",\"n8n-frontend-vite-config\",\"n8n-hooks-api\",\"n8n-i18n-lint\",\"n8n-i18n-typecheck\",\"n8n-imap-lint\",\"n8n-imap-typecheck\",\"n8n-inbound-auth-lint\",\"n8n-inbound-auth-typecheck\",\"n8n-instance-ai-lint\",\"n8n-instance-ai-typecheck\",\"n8n-json-schema-to-zod-lint\",\"n8n-json-schema-to-zod-typecheck\",\"n8n-leases-lint\",\"n8n-leases-typecheck\",\"n8n-mcp-apps-lint\",\"n8n-mcp-apps-typecheck\",\"n8n-mcp-browser-extension-lint\",\"n8n-mcp-browser-extension-typecheck\",\"n8n-mcp-browser-lint\",\"n8n-mcp-browser-typecheck\",\"n8n-n8n-benchmark\",\"n8n-n8n-node-codegen-lint\",\"n8n-n8n-node-codegen-typecheck\",\"n8n-n8n-nodes-langchain-lint\",\"n8n-n8n-nodes-langchain-typecheck\",\"n8n-node-cli-lint\",\"n8n-node-cli-typecheck\",\"n8n-node-dev-lint\",\"n8n-node-dev-typecheck\",\"n8n-node-engine-compatibility-lint\",\"n8n-node-engine-compatibility-typecheck\",\"n8n-oxlint-config\",\"n8n-performance\",\"n8n-permissions-lint\",\"n8n-permissions-typecheck\",\"n8n-playwright-janitor-lint\",\"n8n-playwright-janitor-typecheck\",\"n8n-rest-api-client-lint\",\"n8n-rest-api-client-typecheck\",\"n8n-rig-lint\",\"n8n-rig-typecheck\",\"n8n-rules-engine-lint\",\"n8n-rules-engine-typecheck\",\"n8n-scan-community-package-typecheck\",\"n8n-scheduler-lint\",\"n8n-scheduler-typecheck\",\"n8n-stores-lint\",\"n8n-stores-typecheck\",\"n8n-storybook\",\"n8n-stylelint-config-typecheck\",\"n8n-syslog-client-lint\",\"n8n-syslog-client-typecheck\",\"n8n-task-runner-lint\",\"n8n-task-runner-python-lint\",\"n8n-task-runner-python-typecheck\",\"n8n-task-runner-typecheck\",\"n8n-telemetry-lint\",\"n8n-telemetry-typecheck\",\"n8n-test-impact-lint\",\"n8n-test-impact-typecheck\",\"n8n-tournament-lint\",\"n8n-tournament-typecheck\",\"n8n-typeorm\",\"n8n-utils-lint\",\"n8n-utils-typecheck\",\"n8n-vitest-config-typecheck\",\"n8n-workflow-engine-check-lint\",\"n8n-workflow-engine-check-typecheck\",\"n8n-workflow-sdk-lint\",\"n8n-workflow-sdk-typecheck\",\"nodes-base-lint\",\"nodes-base-typecheck\",\"playwright-build\",\"playwright-lint\",\"playwright-typecheck\",\"workspace-lint\"]"
         ENACT_GATE_PACKED_MEMBERS: ${{ needs.detect.outputs.gate_packed_members }}
         ENACT_GATE_REPOSITORY_ID: ${{ github.repository_id }}
         ENACT_GATE_REQUIRE_FOOTPRINTS: ${{ (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && 'true' || 'false' }}
@@ -1940,18 +2014,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
-            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+            S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
-            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
-            S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
+            S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+            S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
+            S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
             ;;
         esac
-        tag="enact-bin-0a47f420b3649433"
+        tag="enact-bin-76b65a827eca84c3"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2106,8 +2180,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.matrix }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -2131,8 +2207,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.built__n8n_db__build_cli__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -2157,8 +2235,10 @@ jobs:
       matrix: ${{ needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
-      seed_caches: ${{ inputs.seed_caches }}
+      recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       shard_manifest_artifact_id: ${{ needs.detect.outputs.shard_manifest_artifact_id }}
       warm_reach: ${{ inputs.warm_reach }}
     secrets: inherit
@@ -2510,40 +2590,21 @@ jobs:
           packages/cli/src/modules/modules.manifest.ts
           packages/frontend/@n8n/frontend-vite-config/index.ts
           packages/frontend/editor-ui/src/app/modules.manifest.ts
+          packages/@n8n/backend-common/src/modules/modules.config.ts
           packages/quality/efficiency/scale/benchmark
           packages/@n8n/n8n-node-codegen
           packages/cli/src/public-api/v1
           packages/@n8n/imap/package.json
           packages/@n8n/imap/tsconfig.json
           packages/@n8n/imap/tsconfig.build.json
-          packages/nodes-base/nodes/N8n/v2/overrides.ts
+          packages/nodes-base/nodes/N8n
+          packages/core/tsconfig.build.json
           packages/@n8n/node-cli
           packages/quality/efficiency/microbenchmarks
           scripts/experimental/rig
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           helpers/n8n-template-db.cjs
-          lefthook.yml
-          knip.ts
-          .code-health-baseline.json
-          agent-harness.lock.json
-          scripts/backend-module
-          scripts/codespace-preview
-          scripts/dev-metrics
-          scripts/instance-seeding
-          scripts/licenses
-          scripts/lint-parity
-          scripts/mutation-health
-          scripts/schema-telemetry
-          scripts/telemetry
-          helpers/vitest-runner.sh
-          helpers/lint-runner.sh
-          helpers/typecheck-runner.sh
-          helpers/repair-node-modules.sh
-          helpers/pnpm-store.sh
-          helpers/build-workspace-deps.sh
-          helpers/schema-docs-postgres.mjs
-          helpers/trace
           packages/node-dev
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
@@ -2835,40 +2896,21 @@ jobs:
           packages/cli/src/modules/modules.manifest.ts
           packages/frontend/@n8n/frontend-vite-config/index.ts
           packages/frontend/editor-ui/src/app/modules.manifest.ts
+          packages/@n8n/backend-common/src/modules/modules.config.ts
           packages/quality/efficiency/scale/benchmark
           packages/@n8n/n8n-node-codegen
           packages/cli/src/public-api/v1
           packages/@n8n/imap/package.json
           packages/@n8n/imap/tsconfig.json
           packages/@n8n/imap/tsconfig.build.json
-          packages/nodes-base/nodes/N8n/v2/overrides.ts
+          packages/nodes-base/nodes/N8n
+          packages/core/tsconfig.build.json
           packages/@n8n/node-cli
           packages/quality/efficiency/microbenchmarks
           scripts/experimental/rig
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           helpers/n8n-template-db.cjs
-          lefthook.yml
-          knip.ts
-          .code-health-baseline.json
-          agent-harness.lock.json
-          scripts/backend-module
-          scripts/codespace-preview
-          scripts/dev-metrics
-          scripts/instance-seeding
-          scripts/licenses
-          scripts/lint-parity
-          scripts/mutation-health
-          scripts/schema-telemetry
-          scripts/telemetry
-          helpers/vitest-runner.sh
-          helpers/lint-runner.sh
-          helpers/typecheck-runner.sh
-          helpers/repair-node-modules.sh
-          helpers/pnpm-store.sh
-          helpers/build-workspace-deps.sh
-          helpers/schema-docs-postgres.mjs
-          helpers/trace
           packages/node-dev
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
@@ -2885,18 +2927,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="f31b6bbe4452474e880e333e3ce99843b45a5c22ac452788f8ac8bd2b468cd6b"
-            S_enve="7613bb238763d12cfd0e9c82c91f3c4faa549cae0394307009c08defd7277aaa"
+            S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+            S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7"
-            S_enve="8adb0629da75b1ff236b0e1147c52e3281577f7351f426d809f54a5546b8ae85"
-            S_loader="ebe7af7effd946b4e379b6b4c36c15fb5d408a7f0dc2fe30bd8fc7ccfd532805"
+            S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+            S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
+            S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
             ;;
         esac
-        tag="enact-bin-0a47f420b3649433"
+        tag="enact-bin-76b65a827eca84c3"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
