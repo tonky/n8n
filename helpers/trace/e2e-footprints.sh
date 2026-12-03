@@ -12,9 +12,8 @@
 #      `N8N_ENCRYPTION_KEY="e2e-test-encryption-key-n8n"` and `n8n-ready.mjs --readiness`.
 #   2. Copies the pre-migrated `.n8n/` template per spec (`cp -R`, <5ms), boots
 #      `node packages/cli/bin/n8n start` directly on distinct ports under `node-reads.mjs`,
-#      and runs Playwright (`--project=e2e --workers 1 --trace=off`, `RESET_E2E_DB=false` so
-#      `dbSetup` resets with valid credentials without `setupUserManagement` null-password
-#      errors).
+#      and runs Playwright (`--project=e2e --workers 1 --retries=2 --trace=off`, `RESET_E2E_DB=true`
+#      so `startSut()` / `@db:reset` can call `/rest/e2e/reset` cleanly across retries).
 #   3. Runs non-proxy specs 2-wide concurrently while `flock`-serializing `proxy`-using specs
 #      (concurrency 1) so shared `:1088` MockServer expectations never race across specs.
 #

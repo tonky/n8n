@@ -26,10 +26,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
-      ENACT_BIN_TAG: enact-bin-0a47f420b3649433
-      ENACT_BIN_SHA256: b0ca95108c88cb85a48385e2eadb5ec890e09897dc61d0caab3878b2158eaae7
+      ENACT_BIN_TAG: enact-bin-1969afe7129cb809
+      ENACT_BIN_SHA256: ba05926989bbcaad428ee787d4b82186fee427d0c2aa1dd09312fb4698535a64
       TARGET_SHA: ${{ github.event.inputs.merge_sha || github.sha }}
-      ENACT_WORKFLOW_SHA256: sha256:4b3abcbde2426923a1be73c20a38a73bfca307d327b13ee8b90fe44fd73d8aa5
+      ENACT_WORKFLOW_SHA256: sha256:c23d5741189594b8f83fe350cf1de5a30aac3eedfb6000edb8e08b4b286ff8fb
     steps:
       - name: Fetch and verify enact binary
         timeout-minutes: 5
@@ -47,7 +47,7 @@ jobs:
           fi
           mkdir -p bin/linux-x86_64
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ENACT_BIN_TAG}"
-          curl -fsSL "$base/enact-linux-x86_64" -o bin/linux-x86_64/enact
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-linux-x86_64" -o bin/linux-x86_64/enact
           printf '%s  bin/linux-x86_64/enact\n' "${ENACT_BIN_SHA256}" | sha256sum -c -
           chmod +x bin/linux-x86_64/enact
 

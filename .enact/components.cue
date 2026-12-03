@@ -489,18 +489,20 @@ pipeline: schema.#Pipeline & {
 			recorder: "trace"
 			jobs: {
 				lint: {
-					name:     "Lint"
-					direct:   true
-					services: false
+					name:      "Lint"
+					direct:    true
+					services:  false
+					resources: {cpus: 1, memory_mb: 2048}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev ruff format --check && uv run --frozen --all-extras --group dev ruff check"
 						unset_env: ["NODE_OPTIONS"]
 					}]
 				}
 				typecheck: {
-					name:     "Typecheck"
-					direct:   true
-					services: false
+					name:      "Typecheck"
+					direct:    true
+					services:  false
+					resources: {cpus: 1, memory_mb: 2048}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev ty check src/"
 						unset_env: ["NODE_OPTIONS"]
@@ -546,6 +548,7 @@ pipeline: schema.#Pipeline & {
 							"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
 							"tsconfig.json", "turbo.json",
 						]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
 					}
 					tasks: [{command: "helpers/build-workspace-deps.sh --only " + strings.Join([for _, p in _packages if list.Contains(_dbBuilds, p.dir) {p.pkg}], " ")}]
 				}
@@ -600,7 +603,6 @@ pipeline: schema.#Pipeline & {
 			workspace_scope: include: [P.dir, "packages/@n8n/task-runner-python"]
 			services:         Services
 			service:          n8n.services.cli
-			shards:           8
 			resources:        {cpus: 2.0, memory_mb: 4096}
 			record_resources: {cpus: 4.0, memory_mb: 6144}
 			recorded_by:      ["enact-node", "n8n-services"]
@@ -632,6 +634,7 @@ pipeline: schema.#Pipeline & {
 					outputs: {
 						paths: [for d in _cliBuilds {d + "/dist"}, "packages/cli/dist/constants.js"]
 						key: [for d in _cliBuilds {d + "/**"}, "helpers/build-workspace-deps.sh", "helpers/pnpm-store.sh", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "turbo.json"]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
 					}
 					tasks: [{command: "helpers/build-workspace-deps.sh --only --upstream-key-file=.enact/state/outputs/-n8n-db--build.key " + strings.Join([for _, p in _packages if list.Contains(_cliBuilds, p.dir) {p.pkg}], " ")}]
 				}
@@ -732,7 +735,7 @@ pipeline: schema.#Pipeline & {
 			]
 			workspace_scope: include: [P.dir, for r in P.reads {r}, "packages"]
 			uses:        [{protocol: schema.#Protocol.Http, target: "proxy", title: "Local HTTP proxy for Playwright tests"}]
-			shards:      6
+			shards:      14
 			recorder:    "own"
 			target_scope: _target_scope & {
 				let _notRun = [{
@@ -849,6 +852,7 @@ pipeline: schema.#Pipeline & {
 							"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
 							"tsconfig.json", "turbo.json",
 						]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
 					}
 					tasks: [
 						{command: "helpers/build-workspace-deps.sh --only --upstream-key-file=.enact/state/outputs/cli--build.key " + strings.Join([for _, p in _packages if list.Contains(_e2eBuilds, p.dir) && !list.Contains(_cliBuilds, p.dir) && !list.Contains(_dbBuilds, p.dir) {p.pkg}], " ")},
