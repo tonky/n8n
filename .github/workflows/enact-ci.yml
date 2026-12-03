@@ -119,6 +119,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds__n8n_db__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}
@@ -144,6 +146,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds_cli__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}
@@ -170,6 +174,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.builds_playwright__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}
@@ -201,6 +207,9 @@ jobs:
       gate_packed_members: ${{ steps.diff.outputs.gate_packed_members }}
       history_input_artifact: ${{ steps.history_restore.outputs.artifact }}
       matrix: ${{ steps.diff.outputs.matrix }}
+      plan_artifact_id: ${{ steps.upload_plan.outputs.artifact-id }}
+      plan_artifact_name: ${{ steps.diff.outputs.plan_artifact_name }}
+      plan_sha256: ${{ steps.diff.outputs.plan_sha256 }}
       reach_map_ready: ${{ steps.diff.outputs.reach_map_ready }}
       recording_reach_ready: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' }}
       shard_manifest_artifact_id: ${{ steps.upload_shard_manifest.outputs.artifact-id }}
@@ -937,7 +946,7 @@ jobs:
         if [ "${ENACT_PR_REACH_SEED_READY:-}" = true ] && [ -s "$RUNNER_TEMP/enact-recording-reach/map.bin" ]; then
           REC_REACH_ARGS=(--recording-reach-file "$RUNNER_TEMP/enact-recording-reach/map.bin")
         fi
-        MATRIX=$(enact ci matrix --pipeline .enact --workflow ci --github-output "$GITHUB_OUTPUT" --reach-hand-off "$RUNNER_TEMP/enact-reach" --selection-record .enact/state/selection.json --shard-manifest "$RUNNER_TEMP/enact-shard-manifest" "${REC_REACH_ARGS[@]}" "$@" --format json) || {
+        MATRIX=$(enact ci matrix --pipeline .enact --workflow ci --github-output "$GITHUB_OUTPUT" --reach-hand-off "$RUNNER_TEMP/enact-reach" --selection-record .enact/state/selection.json --shard-manifest "$RUNNER_TEMP/enact-shard-manifest" --plan-artifact "$RUNNER_TEMP/enact-plan/enact-plan.json" "${REC_REACH_ARGS[@]}" "$@" --format json) || {
           status=$?
           if [ "$status" -ge 128 ]; then
             echo "::error::enact ci matrix terminated by signal/OOM (exit $status)" >&2
@@ -1077,6 +1086,14 @@ jobs:
       env:
         ENACT_HANDOFF_ARTIFACT: enact-shard-manifest
         ENACT_HANDOFF_ARTIFACT_ID: ${{ steps.upload_shard_manifest.outputs.artifact-id }}
+    - name: Upload Task Plan Artifact
+      id: upload_plan
+      uses: actions/upload-artifact@v7
+      with:
+        if-no-files-found: error
+        name: ${{ steps.diff.outputs.plan_artifact_name }}
+        path: ${{ runner.temp }}/enact-plan/enact-plan.json
+        retention-days: "30"
     - name: Cache reach Handoff on the Receiving Host
       if: env.ENACT_HOST_CACHE != '' && steps.diff.outputs.reach_map_ready == 'true'
       continue-on-error: true
@@ -2166,6 +2183,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.matrix }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}
@@ -2192,6 +2211,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.built__n8n_db__build_cli__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}
@@ -2219,6 +2240,8 @@ jobs:
       matrix: ${{ needs.detect.outputs.built__n8n_db__build_cli__build_playwright__build }}
       pin_reach_age_sha256: ${{ inputs.pin_reach_age_sha256 }}
       pin_reach_map_sha256: ${{ inputs.pin_reach_map_sha256 }}
+      plan_artifact_id: ${{ needs.detect.outputs.plan_artifact_id }}
+      plan_sha256: ${{ needs.detect.outputs.plan_sha256 }}
       reach_map_ready: ${{ needs.detect.outputs.reach_map_ready }}
       recording_reach_ready: ${{ needs.detect.outputs.recording_reach_ready }}
       seed_caches: ${{ inputs.seed_caches }}

@@ -27,6 +27,12 @@ on:
       pin_reach_map_sha256:
         type: string
         required: false
+      plan_artifact_id:
+        type: string
+        required: false
+      plan_sha256:
+        type: string
+        required: false
       reach_map_ready:
         type: string
         required: false
@@ -60,9 +66,8 @@ env:
   XDG_CACHE_HOME: /tmp/.cache
 jobs:
   entry:
-    name: ${{ matrix.component }}${{ matrix.env.ENACT_SCHEDULING_HINT }}
+    name: ${{ matrix.component }}${{ matrix.scheduling_hint }}
     env:
-      ENACT_ENVIRONMENT_FILE: ${{ matrix.environment_file || '' }}
       ENACT_HAS_SIGNING_KEY: ${{ (secrets.ENVE_CACHE_SECRET_KEY != '' || secrets.NIX_SECRET_KEY != '') && 'true' || 'false' }}
       ENACT_OBSERVATIONS_ENABLED: "1"
     permissions:
@@ -75,6 +80,166 @@ jobs:
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: 90
     steps:
+    - name: Download Task Plan
+      id: plan-download
+      uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ inputs.plan_artifact_id }}
+        merge-multiple: "true"
+        path: ${{ runner.temp }}/enact-plan
+    - name: Load Task Plan
+      id: plan
+      run: |
+        set -euo pipefail
+        umask 077
+        
+        if ! command -v jq >/dev/null 2>&1; then
+            echo "::error::jq is required by the pre-checkout enact-plan loader" >&2
+            exit 1
+        fi
+        
+        plan_dir="${ENACT_PLAN_DIR:?ENACT_PLAN_DIR is required}"
+        plan_file="${ENACT_PLAN_FILE:?ENACT_PLAN_FILE is required}"
+        expected_sha="${ENACT_PLAN_SHA256:-}"
+        expected_artifact_id="${ENACT_PLAN_ARTIFACT_ID:-}"
+        task_id="${ENACT_TASK_ID:-}"
+        
+        mkdir -p "$plan_dir"
+        chmod 700 "$plan_dir" 2>/dev/null || true
+        
+        if [ ! -f "$plan_file" ]; then
+            echo "::error::Missing enact-plan artifact file: $plan_file" >&2
+            exit 1
+        fi
+        if [ -z "$expected_sha" ]; then
+            echo "::error::Missing expected ENACT_PLAN_SHA256" >&2
+            exit 1
+        fi
+        if [ -z "$expected_artifact_id" ]; then
+            echo "::error::Missing expected ENACT_PLAN_ARTIFACT_ID" >&2
+            exit 1
+        fi
+        if [ -z "$task_id" ]; then
+            echo "::error::Missing ENACT_TASK_ID" >&2
+            exit 1
+        fi
+        
+        if command -v sha256sum >/dev/null 2>&1; then
+            actual_sha=$(sha256sum "$plan_file" | awk '{print $1}')
+        elif command -v shasum >/dev/null 2>&1; then
+            actual_sha=$(shasum -a 256 "$plan_file" | awk '{print $1}')
+        else
+            echo "::error::Neither sha256sum nor shasum found to verify enact-plan.json" >&2
+            exit 1
+        fi
+        
+        if [ "$actual_sha" != "$expected_sha" ]; then
+            echo "::error::enact-plan.json SHA-256 mismatch: expected $expected_sha, got $actual_sha" >&2
+            exit 1
+        fi
+        
+        if ! jq -e '.schema_version == 1' "$plan_file" >/dev/null 2>&1; then
+            got_ver=$(jq -r '.schema_version // "missing"' "$plan_file" 2>/dev/null || echo "unparseable")
+            echo "::error::Unsupported enact-plan.json schema_version: $got_ver (expected 1)" >&2
+            exit 1
+        fi
+        
+        if ! jq -e --arg id "$task_id" '(.tasks | type == "object") and (.tasks | has($id))' "$plan_file" >/dev/null 2>&1; then
+            echo "::error::Task '$task_id' not found in enact-plan.json" >&2
+            exit 1
+        fi
+        
+        if ! jq -e --arg id "$task_id" '.tasks[$id].command | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' "$plan_file" >/dev/null 2>&1; then
+            echo "::error::Task '$task_id' has a missing, empty, whitespace-only, or non-string command in enact-plan.json" >&2
+            exit 1
+        fi
+        cmd_file="$plan_dir/command.sh"
+        jq -r --arg id "$task_id" '.tasks[$id].command' "$plan_file" > "$cmd_file"
+        chmod 700 "$cmd_file"
+        
+        cone_file="$plan_dir/sparse_cone.txt"
+        : > "$cone_file"
+        cone_id=$(jq -r --arg id "$task_id" '.tasks[$id].sparse_cone_id // ""' "$plan_file")
+        has_sparse="false"
+        if [ -n "$cone_id" ]; then
+            if ! jq -e --arg cid "$cone_id" '(.sparse_cones | type == "object") and (.sparse_cones | has($cid))' "$plan_file" >/dev/null 2>&1; then
+                echo "::error::Dangling sparse_cone_id '$cone_id' for task '$task_id'" >&2
+                exit 1
+            fi
+            jq -r --arg cid "$cone_id" '.sparse_cones[$cid][]' "$plan_file" > "$cone_file"
+            if [ -s "$cone_file" ]; then
+                has_sparse="true"
+            fi
+        fi
+        
+        filter_file="$plan_dir/filter_args.txt"
+        : > "$filter_file"
+        filter_id=$(jq -r --arg id "$task_id" '.tasks[$id].filter_args_id // ""' "$plan_file")
+        if [ -n "$filter_id" ]; then
+            if ! jq -e --arg fid "$filter_id" '(.filter_args_table | type == "object") and (.filter_args_table | has($fid))' "$plan_file" >/dev/null 2>&1; then
+                echo "::error::Dangling filter_args_id '$filter_id' for task '$task_id'" >&2
+                exit 1
+            fi
+            jq -r --arg fid "$filter_id" '.filter_args_table[$fid]' "$plan_file" > "$filter_file"
+        fi
+        
+        {
+            printf 'has_sparse_checkout=%s\n' "$has_sparse"
+            jq -r --arg id "$task_id" '
+                .tasks[$id] as $t |
+                [
+                    "component=" + (($t.component // "") | gsub("[\r\n]"; " ")),
+                    "component_dir=" + ($t.component_dir // ""),
+                    "technology=" + ($t.technology // ""),
+                    "topology=" + ($t.topology // ""),
+                    "shard_index=" + (if $t.shard_index == null then "" else ($t.shard_index | tostring) end),
+                    "runner_tier=" + ($t.runner_tier // ""),
+                    "preemption_notice_sec=" + (if $t.preemption_notice_sec == null then "" else ($t.preemption_notice_sec | tostring) end),
+                    "max_parallel=" + (if $t.max_parallel == null then "" else ($t.max_parallel | tostring) end),
+                    "environment_file=" + ($t.environment_file // ""),
+                    "preparation_environment_files=" + (($t.preparation_environment_files // []) | tojson),
+                    "needs_reach=" + (if $t.needs_reach == false then "false" else "true" end),
+                    "caches=" + ($t.caches // ""),
+                    "browsers=" + (if $t.browsers == true then "true" else "false" end),
+                    "submodules=" + ($t.submodules // ""),
+                    "services=" + ($t.services // ""),
+                    "snapshot_name=" + ($t.snapshot_name // ""),
+                    "cargo_targets=" + ($t.cargo_targets // ""),
+                    "cargo_cache=" + ($t.cargo_cache // ""),
+                    "selects_in_job=" + (if $t.selects_in_job == true then "true" else "false" end),
+                    "select_base=" + ($t.select_base // ""),
+                    "shard_manifest_digest=" + ($t.shard_manifest_digest // ""),
+                    "output_slug=" + ($t.output_slug // ""),
+                    "output_key=" + ($t.output_key // ""),
+                    "output_arch_independent=" + (if $t.output_arch_independent == true then "true" else "false" end),
+                    "output_keys=" + (($t.output_keys // {}) | tojson),
+                    "runner_allocation=" + (($t.env.ENACT_RUNNER_ALLOCATION // "") | tostring),
+                    "shard_weights=" + (($t.env.ENACT_SHARD_WEIGHTS // "") | tostring)
+                ] | join("\n")
+            ' "$plan_file"
+        } >> "$GITHUB_OUTPUT"
+        
+        output_paths=$(jq -r --arg id "$task_id" '.tasks[$id].output_paths // ""' "$plan_file")
+        if [ -n "$output_paths" ]; then
+            {
+                printf 'output_paths<<ENACT_PLAN_OUTPUT_PATHS_EOF\n'
+                printf '%s\n' "$output_paths"
+                printf 'ENACT_PLAN_OUTPUT_PATHS_EOF\n'
+            } >> "$GITHUB_OUTPUT"
+        else
+            printf 'output_paths=\n' >> "$GITHUB_OUTPUT"
+        fi
+        
+        env_file=$(jq -r --arg id "$task_id" '.tasks[$id].environment_file // ""' "$plan_file")
+        if [ -n "${GITHUB_ENV:-}" ]; then
+            printf 'ENACT_ENVIRONMENT_FILE=%s\n' "$env_file" >> "$GITHUB_ENV"
+        fi
+      env:
+        ENACT_PLAN_ARTIFACT_ID: ${{ inputs.plan_artifact_id }}
+        ENACT_PLAN_DIR: ${{ runner.temp }}/enact-plan
+        ENACT_PLAN_FILE: ${{ runner.temp }}/enact-plan/enact-plan.json
+        ENACT_PLAN_SHA256: ${{ inputs.plan_sha256 }}
+        ENACT_TASK_ID: ${{ matrix.task_id }}
     - name: Probe Runner Caches
       id: runner_caches
       run: |-
@@ -110,7 +275,7 @@ jobs:
           printf 'node_filter_suffix=\n' >> "$GITHUB_OUTPUT"
         fi
       env:
-        ENACT_MATRIX_FILTER_ARGS: ${{ matrix.filter_args }}
+        ENACT_MATRIX_FILTER_ARGS_FILE: ${{ runner.temp }}/enact-plan/filter_args.txt
     - name: Checkout Repository (sparse) from the Host Mirror
       id: host_checkout
       if: ${{ steps.runner_caches.outputs.host != '' }}
@@ -216,16 +381,28 @@ jobs:
                 fi
             done
         fi
-        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
+        if [ -n "${ENACT_SPARSE_CONE:-}" ] || { [ -n "${ENACT_SPARSE_CONE_FILE:-}" ] && [ -s "$ENACT_SPARSE_CONE_FILE" ]; }; then
             raw_cone=()
-            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
-                [ -n "$_cone_src" ] || continue
-                while IFS= read -r entry; do
+            if [ -n "${ENACT_SPARSE_CONE_FILE:-}" ] && [ -s "$ENACT_SPARSE_CONE_FILE" ]; then
+                while IFS= read -r entry || [ -n "$entry" ]; do
                     entry="${entry#"${entry%%[![:space:]]*}"}"
                     entry="${entry%"${entry##*[![:space:]]}"}"
                     [ -n "$entry" ] && raw_cone+=("$entry")
-                done <<<"$_cone_src"
-            done
+                done < "$ENACT_SPARSE_CONE_FILE"
+            else
+                while IFS= read -r entry || [ -n "$entry" ]; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && raw_cone+=("$entry")
+                done <<<"$ENACT_SPARSE_CONE"
+            fi
+            if [ -n "${ENACT_SPARSE_CONE_EXTRA:-}" ]; then
+                while IFS= read -r entry || [ -n "$entry" ]; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && raw_cone+=("$entry")
+                done <<<"$ENACT_SPARSE_CONE_EXTRA"
+            fi
             cone=()
             to_check=()
             if [ "${#raw_cone[@]}" -gt 0 ]; then
@@ -259,7 +436,7 @@ jobs:
                 )
             fi
             if [ "${#cone[@]}" -gt 0 ]; then
-                git sparse-checkout set --cone "${cone[@]}"
+                printf '%s\n' "${cone[@]}" | git sparse-checkout set --cone --stdin
             fi
         fi
         if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
@@ -281,11 +458,11 @@ jobs:
         ENACT_CONTROL_CHECKOUT_SHA: ${{ inputs.control_checkout_sha }}
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_GIT_TOKEN: ${{ github.token }}
-        ENACT_SPARSE_CONE: ${{ matrix.sparse_checkout }}
         ENACT_SPARSE_CONE_EXTRA: .enact/ci.cue
+        ENACT_SPARSE_CONE_FILE: ${{ runner.temp }}/enact-plan/sparse_cone.txt
     - name: Checkout Repository (sparse)
       id: sparse_checkout
-      if: ${{ matrix.sparse_checkout != '' && (steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure') }}
+      if: ${{ steps.plan.outputs.has_sparse_checkout == 'true' && (steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure') }}
       run: |
         set -euo pipefail
         url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
@@ -331,15 +508,27 @@ jobs:
         git config --local advice.detachedHead false
         git config --local gc.auto 0
         cone=()
-        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
-            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
-                [ -n "$_cone_src" ] || continue
-                while IFS= read -r entry; do
+        if [ -n "${ENACT_SPARSE_CONE:-}" ] || { [ -n "${ENACT_SPARSE_CONE_FILE:-}" ] && [ -s "$ENACT_SPARSE_CONE_FILE" ]; }; then
+            if [ -n "${ENACT_SPARSE_CONE_FILE:-}" ] && [ -s "$ENACT_SPARSE_CONE_FILE" ]; then
+                while IFS= read -r entry || [ -n "$entry" ]; do
                     entry="${entry#"${entry%%[![:space:]]*}"}"
                     entry="${entry%"${entry##*[![:space:]]}"}"
                     [ -n "$entry" ] && cone+=("$entry")
-                done <<<"$_cone_src"
-            done
+                done < "$ENACT_SPARSE_CONE_FILE"
+            else
+                while IFS= read -r entry || [ -n "$entry" ]; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && cone+=("$entry")
+                done <<<"$ENACT_SPARSE_CONE"
+            fi
+            if [ -n "${ENACT_SPARSE_CONE_EXTRA:-}" ]; then
+                while IFS= read -r entry || [ -n "$entry" ]; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && cone+=("$entry")
+                done <<<"$ENACT_SPARSE_CONE_EXTRA"
+            fi
         fi
         depth="${ENACT_FETCH_DEPTH:-1}"
         fetch_args=(--no-tags --no-recurse-submodules)
@@ -393,7 +582,7 @@ jobs:
                 esac
             done
             if [ "${#normalized[@]}" -gt 0 ]; then
-                git sparse-checkout set --cone "${normalized[@]}"
+                printf '%s\n' "${normalized[@]}" | git sparse-checkout set --cone --stdin
             fi
         fi
         if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
@@ -416,10 +605,10 @@ jobs:
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_FETCH_DEPTH: "1"
         ENACT_GIT_TOKEN: ${{ github.token }}
-        ENACT_SPARSE_CONE: ${{ matrix.sparse_checkout }}
         ENACT_SPARSE_CONE_EXTRA: .enact/ci.cue
+        ENACT_SPARSE_CONE_FILE: ${{ runner.temp }}/enact-plan/sparse_cone.txt
     - name: Checkout Repository (full)
-      if: ${{ matrix.sparse_checkout == '' && (steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure') }}
+      if: ${{ steps.plan.outputs.has_sparse_checkout != 'true' && (steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure') }}
       uses: actions/checkout@v7
       with:
         fetch-depth: "1"
@@ -517,15 +706,15 @@ jobs:
         ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
     - name: Look Up Built Outputs in the Host Cache
       id: outputs-host-lookup
-      if: ${{ steps.runner_caches.outputs.host != '' && matrix.output_key != '' }}
+      if: ${{ steps.runner_caches.outputs.host != '' && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs lookup
       env:
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
     - name: Look Up Built Outputs in the Remote Cache
       id: outputs-remote-lookup
-      if: ${{ steps.outputs-host-lookup.outputs.cache-hit != 'true' && matrix.output_key != '' }}
+      if: ${{ steps.outputs-host-lookup.outputs.cache-hit != 'true' && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs remote-lookup
       env:
@@ -533,21 +722,21 @@ jobs:
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
         ENACT_CACHE_WRITE: read_only
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
     - name: Look Up Built Outputs
       id: outputs-lookup
-      if: ${{ matrix.output_key != '' }}
+      if: ${{ steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       uses: actions/cache/restore@v6
       with:
-        key: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
+        key: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
         lookup-only: "true"
-        path: ${{ matrix.output_paths }}
+        path: ${{ steps.plan.outputs.output_paths }}
     - name: Skip on Built Outputs Found
       id: skip
-      if: ${{ matrix.output_key != '' }}
+      if: ${{ steps.plan.outputs.output_key != '' }}
       run: "[ \"$HIT\" != true ] || echo hit=true >> \"$GITHUB_OUTPUT\""
       env:
         HIT: ${{ steps.outputs-host-lookup.outputs.cache-hit == 'true' || steps.outputs-remote-lookup.outputs.cache-hit == 'true' || (!(github.event_name == 'workflow_dispatch' && inputs.seed_caches == 'true' && github.ref_name == github.event.repository.default_branch) && steps.outputs-lookup.outputs.cache-hit == 'true') }}
@@ -557,12 +746,12 @@ jobs:
       run: enact ci setup-runner
     - name: Recover Built Outputs with the Installed CLI
       id: outputs-host-recover
-      if: ${{ success() && steps.runner_caches.outputs.host != '' && !steps.skip.outputs.hit && matrix.output_key != '' }}
+      if: ${{ success() && steps.runner_caches.outputs.host != '' && !steps.skip.outputs.hit && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs restore-build
       env:
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
     - name: Restore history Handoff
       id: history-host
       if: ${{ (env.ENACT_HOST_CACHE != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -590,7 +779,7 @@ jobs:
       env:
         ENACT_HANDOFF_ARTIFACT: ${{ inputs.history_input_artifact }}
     - name: Write the Build Outputs Producers
-      if: ${{ (toJson(matrix.output_keys) != 'null') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ ((steps.plan.outputs.output_keys != '' && steps.plan.outputs.output_keys != 'null' && steps.plan.outputs.output_keys != '{}')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: |-
         cat > "$ENACT_OUTPUTS_PRODUCERS_FILE" <<'PRODUCERS_JSON'
         {"-n8n-db--build":{"job":"@n8n/db:build","paths":"packages/@n8n/api-types/dist\npackages/@n8n/backend-common/dist\npackages/@n8n/backend-network/dist\npackages/@n8n/blob-storage/dist\npackages/@n8n/client-oauth2/dist\npackages/@n8n/config/dist\npackages/@n8n/constants/dist\npackages/@n8n/db/dist\npackages/@n8n/decorators/dist\npackages/@n8n/di/dist\npackages/@n8n/errors/dist\npackages/@n8n/eslint-config/dist\npackages/@n8n/expression-runtime/dist\npackages/@n8n/inbound-auth/dist\npackages/@n8n/oxlint-config/dist\npackages/@n8n/permissions/dist\npackages/@n8n/tournament/dist\npackages/@n8n/typeorm/dist\npackages/@n8n/utils/dist\npackages/@n8n/vitest-config/dist\npackages/@n8n/workflow-engine-check/dist\npackages/@n8n/workflow-sdk/dist\npackages/core/dist\npackages/frontend/@n8n/eslint-plugin-design-system/dist\npackages/workflow/dist\npackages/@n8n/db/dist/index.js\npackages/@n8n/db/src/migrations/sqlite/index.ts\npackages/@n8n/db/src/migrations/postgresdb/index.ts\n.enact/state/outputs/-n8n-db--build.key\n.enact/state/outputs/-n8n-db--build.manifest-v1.json"},"cli--build":{"job":"cli:build","paths":"packages/@n8n/agents/dist\npackages/@n8n/ai-node-sdk/dist\npackages/@n8n/ai-utilities/dist\npackages/@n8n/ai-workflow-builder.ee/dist\npackages/@n8n/app-sdk/dist\npackages/@n8n/backend-services/dist\npackages/@n8n/backend-test-utils/dist\npackages/@n8n/chat-hub/dist\npackages/@n8n/code-task-contract/dist\npackages/@n8n/engine/dist\npackages/@n8n/hooks-api/dist\npackages/@n8n/imap/dist\npackages/@n8n/instance-ai/dist\npackages/@n8n/json-schema-to-zod/dist\npackages/@n8n/leases/dist\npackages/@n8n/mcp-apps/dist\npackages/@n8n/mcp-browser/dist\npackages/@n8n/node-engine-compatibility/dist\npackages/@n8n/nodes-langchain/dist\npackages/@n8n/scheduler/dist\npackages/@n8n/stylelint-config/dist\npackages/@n8n/syslog-client/dist\npackages/@n8n/task-runner/dist\npackages/@n8n/telemetry/dist\npackages/cli/dist\npackages/frontend/@n8n/composables/dist\npackages/frontend/@n8n/design-system/dist\npackages/frontend/@n8n/frontend-constants/dist\npackages/frontend/@n8n/frontend-utils/dist\npackages/frontend/@n8n/i18n/dist\npackages/modules/apps/backend/dist\npackages/modules/code-sandbox/backend/dist\npackages/modules/data-table/backend/dist\npackages/modules/durable-leases/backend/dist\npackages/modules/execution-ledger/backend/dist\npackages/modules/execution-limits/backend/dist\npackages/modules/insights/backend/dist\npackages/modules/mcp-servers/backend/dist\npackages/modules/quick-connect/backend/dist\npackages/modules/workflow-builder/backend/dist\npackages/nodes-base/dist\npackages/cli/dist/constants.js\n.enact/state/outputs/cli--build.key\n.enact/state/outputs/cli--build.manifest-v1.json"},"playwright--build":{"job":"playwright:build","paths":"packages/@n8n/codemirror-lang/dist\npackages/@n8n/codemirror-lang-html/dist\npackages/@n8n/codemirror-lang-sql/dist\npackages/frontend/@n8n/chat/dist\npackages/frontend/@n8n/rest-api-client/dist\npackages/frontend/@n8n/stores/dist\npackages/frontend/editor-ui/dist\npackages/quality/policy/rules-engine/dist\npackages/quality/testing/janitor/dist\npackages/quality/testing/test-impact/dist\npackages/frontend/editor-ui/dist/index.html\npackages/frontend/editor-ui/dist/.enact-editor-chunks.json\n.enact/state/outputs/playwright--build.key\n.enact/state/outputs/playwright--build.manifest-v1.json"}}
@@ -599,16 +788,16 @@ jobs:
         ENACT_OUTPUTS_PRODUCERS_FILE: ${{ runner.temp }}/enact-outputs-producers.json
     - name: Restore Built Outputs from the Host Cache
       id: outputs-host
-      if: ${{ (steps.runner_caches.outputs.host != '' && toJson(matrix.output_keys) != 'null') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host != '' && (steps.plan.outputs.output_keys != '' && steps.plan.outputs.output_keys != 'null' && steps.plan.outputs.output_keys != '{}')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-outputs restore
       env:
-        ENACT_OUTPUTS_NEEDED: ${{ toJson(matrix.output_keys) }}
+        ENACT_OUTPUTS_NEEDED: ${{ steps.plan.outputs.output_keys }}
         ENACT_OUTPUTS_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
         ENACT_OUTPUTS_PRODUCERS_FILE: ${{ runner.temp }}/enact-outputs-producers.json
     - name: Restore Built Outputs from the Remote Cache
       id: outputs-remote
-      if: ${{ (toJson(matrix.output_keys) != 'null') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ ((steps.plan.outputs.output_keys != '' && steps.plan.outputs.output_keys != 'null' && steps.plan.outputs.output_keys != '{}')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-outputs remote-restore
       env:
@@ -616,14 +805,14 @@ jobs:
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
         ENACT_CACHE_WRITE: read_only
-        ENACT_OUTPUTS_NEEDED: ${{ toJson(matrix.output_keys) }}
+        ENACT_OUTPUTS_NEEDED: ${{ steps.plan.outputs.output_keys }}
         ENACT_OUTPUTS_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
         ENACT_OUTPUTS_PRODUCERS_FILE: ${{ runner.temp }}/enact-outputs-producers.json
         ENACT_OUTPUTS_STEPS: ${{ toJson(steps) }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
     - name: Restore reach Handoff
       id: reach-native
-      if: ${{ (toJSON(matrix.needs_reach) != 'false' && (inputs.reach_map_ready == 'true' && env.ENACT_HOST_CACHE != '')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.reach_map_ready == 'true' && env.ENACT_HOST_CACHE != '')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci handoff reach --artifact "$ENACT_HANDOFF_ARTIFACT" --directory "$RUNNER_TEMP/enact-reach"
       env:
@@ -631,7 +820,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
     - name: restore Host Cache [node_build]
       id: host_cache_node_build
-      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', matrix.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-cache restore
       env:
@@ -639,7 +828,7 @@ jobs:
         ENACT_HOST_CACHE_PATHS: .turbo
     - name: restore Host Cache [vitest_transforms]
       id: host_cache_vitest_transforms
-      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', matrix.caches), ',vitest_transforms,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',vitest_transforms,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-cache restore
       env:
@@ -648,7 +837,7 @@ jobs:
     - parallel:
       - name: Restore Python build & venv cache
         id: python_l1_cache
-        if: ${{ (contains(matrix.technology, 'python') && steps.runner_caches.outputs.host == '' && hashFiles('uv.lock', 'pyproject.toml', 'requirements.txt', 'poetry.lock', 'enve.lock') != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (contains(steps.plan.outputs.technology, 'python') && steps.runner_caches.outputs.host == '' && hashFiles('uv.lock', 'pyproject.toml', 'requirements.txt', 'poetry.lock', 'enve.lock') != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
@@ -659,7 +848,7 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-python-v2-
       - name: Restore Node dependency cache
         id: node_l1_cache
-        if: ${{ ((contains(matrix.technology, 'typescript') || contains(matrix.technology, 'javascript') || contains(matrix.technology, 'node')) && steps.runner_caches.outputs.host == '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ ((contains(steps.plan.outputs.technology, 'typescript') || contains(steps.plan.outputs.technology, 'javascript') || contains(steps.plan.outputs.technology, 'node')) && steps.runner_caches.outputs.host == '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
@@ -673,7 +862,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-node-v4-
       - name: Restore Cache [node_build]
         id: cache_node_build
-        if: ${{ (contains(format(',{0},', matrix.caches), ',node_build,') && steps.host_cache_node_build.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',node_build,') && steps.host_cache_node_build.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
@@ -685,7 +874,7 @@ jobs:
             node_build-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore Cache [vitest_transforms]
         id: cache_vitest_transforms
-        if: ${{ (contains(format(',{0},', matrix.caches), ',vitest_transforms,') && steps.host_cache_vitest_transforms.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',vitest_transforms,') && steps.host_cache_vitest_transforms.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
@@ -694,11 +883,11 @@ jobs:
           restore-keys: vitest_transforms-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore Built Outputs (@n8n/db:build)
         id: outputs--n8n-db--build
-        if: ${{ (matrix.output_keys['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (fromJson(steps.plan.outputs.output_keys)['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
-          key: enact-outputs--n8n-db--build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_keys['-n8n-db--build'] }}
+          key: enact-outputs--n8n-db--build-${{ runner.os }}-${{ runner.arch }}-${{ fromJson(steps.plan.outputs.output_keys)['-n8n-db--build'] }}
           path: |-
             packages/@n8n/api-types/dist
             packages/@n8n/backend-common/dist
@@ -732,11 +921,11 @@ jobs:
             .enact/state/outputs/-n8n-db--build.manifest-v1.json
       - name: Restore Built Outputs (cli:build)
         id: outputs-cli--build
-        if: ${{ (matrix.output_keys['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (fromJson(steps.plan.outputs.output_keys)['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
-          key: enact-outputs-cli--build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_keys['cli--build'] }}
+          key: enact-outputs-cli--build-${{ runner.os }}-${{ runner.arch }}-${{ fromJson(steps.plan.outputs.output_keys)['cli--build'] }}
           path: |-
             packages/@n8n/agents/dist
             packages/@n8n/ai-node-sdk/dist
@@ -784,11 +973,11 @@ jobs:
             .enact/state/outputs/cli--build.manifest-v1.json
       - name: Restore Built Outputs (playwright:build)
         id: outputs-playwright--build
-        if: ${{ (matrix.output_keys['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (fromJson(steps.plan.outputs.output_keys)['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
-          key: enact-outputs-playwright--build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_keys['playwright--build'] }}
+          key: enact-outputs-playwright--build-${{ runner.os }}-${{ runner.arch }}-${{ fromJson(steps.plan.outputs.output_keys)['playwright--build'] }}
           path: |-
             packages/@n8n/codemirror-lang/dist
             packages/@n8n/codemirror-lang-html/dist
@@ -806,7 +995,7 @@ jobs:
             .enact/state/outputs/playwright--build.manifest-v1.json
       - name: Download the Reach Map
         id: reach-download
-        if: ${{ (toJSON(matrix.needs_reach) != 'false' && (inputs.reach_map_ready == 'true' && steps.reach-native.outputs.ready != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.reach_map_ready == 'true' && steps.reach-native.outputs.ready != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
@@ -819,10 +1008,10 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
           AWS_REGION: auto
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
-          ENACT_COMPONENT_DIR: ${{ matrix.component_dir }}
-          ENACT_ENVIRONMENT_FILE: ${{ matrix.environment_file || '' }}
-          ENACT_JOB_SERVICES: ${{ matrix.services }}
-          ENACT_PREPARE_ENVIRONMENT_FILES: ${{ toJSON(matrix.preparation_environment_files || fromJSON('[]')) }}
+          ENACT_COMPONENT_DIR: ${{ steps.plan.outputs.component_dir }}
+          ENACT_ENVIRONMENT_FILE: ${{ steps.plan.outputs.environment_file || '' }}
+          ENACT_JOB_SERVICES: ${{ steps.plan.outputs.services }}
+          ENACT_PREPARE_ENVIRONMENT_FILES: ${{ steps.plan.outputs.preparation_environment_files || '[]' }}
           ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
           ENVE_CACHE_CONCURRENCY: "16"
     - name: Check enve Stores into the Host Cache
@@ -830,7 +1019,7 @@ jobs:
       run: enact ci check-store
     - name: Restore Built Outputs Artifact (@n8n/db:build)
       id: outputs-artifact--n8n-db--build
-      if: ${{ (matrix.output_keys['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true' && steps.outputs--n8n-db--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true' && steps.outputs--n8n-db--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -838,7 +1027,7 @@ jobs:
         path: '.'
     - name: Restore Built Outputs Artifact (cli:build)
       id: outputs-artifact-cli--build
-      if: ${{ (matrix.output_keys['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true' && steps.outputs-cli--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true' && steps.outputs-cli--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -846,17 +1035,17 @@ jobs:
         path: '.'
     - name: Restore Built Outputs Artifact (playwright:build)
       id: outputs-artifact-playwright--build
-      if: ${{ (matrix.output_keys['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true' && steps.outputs-playwright--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true' && steps.outputs-playwright--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
         name: enact-outputs-playwright--build-${{ runner.os }}-${{ runner.arch }}
         path: '.'
     - name: Require Built Outputs
-      if: ${{ (toJson(matrix.output_keys) != 'null') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ ((steps.plan.outputs.output_keys != '' && steps.plan.outputs.output_keys != 'null' && steps.plan.outputs.output_keys != '{}')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: enact ci host-outputs require
       env:
-        ENACT_OUTPUTS_NEEDED: ${{ toJson(matrix.output_keys) }}
+        ENACT_OUTPUTS_NEEDED: ${{ steps.plan.outputs.output_keys }}
         ENACT_OUTPUTS_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
         ENACT_OUTPUTS_PRODUCERS_FILE: ${{ runner.temp }}/enact-outputs-producers.json
         ENACT_OUTPUTS_STEPS: ${{ toJson(steps) }}
@@ -876,7 +1065,7 @@ jobs:
           node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
     - name: Verify Shard Manifest Artifact ID
       id: shard-manifest-check
-      if: ${{ (matrix.shard_manifest_digest != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.shard_manifest_digest != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: |-
         if [ -z "${ENACT_HANDOFF_ARTIFACT_ID:-}" ]; then
           echo "::error::Missing shard_manifest_artifact_id for row with shard_manifest_digest" >&2
@@ -886,7 +1075,7 @@ jobs:
         ENACT_HANDOFF_ARTIFACT_ID: ${{ inputs.shard_manifest_artifact_id }}
     - name: Restore shard-manifest Handoff
       id: shard-manifest-native
-      if: ${{ (matrix.shard_manifest_digest != '' && env.ENACT_HOST_CACHE != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.shard_manifest_digest != '' && env.ENACT_HOST_CACHE != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci handoff shard-manifest --artifact "$ENACT_HANDOFF_ARTIFACT" --artifact-id "$ENACT_HANDOFF_ARTIFACT_ID" --directory "$RUNNER_TEMP/enact-shard-manifest"
       env:
@@ -895,14 +1084,14 @@ jobs:
         GH_TOKEN: ${{ github.token }}
     - name: Download the Frozen Shard Manifest
       id: shard-manifest-download
-      if: ${{ (matrix.shard_manifest_digest != '' && steps.shard-manifest-native.outputs.ready != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.shard_manifest_digest != '' && steps.shard-manifest-native.outputs.ready != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       uses: actions/download-artifact@v8
       with:
         artifact-ids: ${{ inputs.shard_manifest_artifact_id }}
         merge-multiple: "true"
         path: ${{ runner.temp }}/enact-shard-manifest
     - name: Cache shard-manifest Handoff on the Receiving Host
-      if: ${{ (matrix.shard_manifest_digest != '' && env.ENACT_HOST_CACHE != '' && steps.shard-manifest-native.outputs.ready != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.shard_manifest_digest != '' && env.ENACT_HOST_CACHE != '' && steps.shard-manifest-native.outputs.ready != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci handoff shard-manifest --publish --artifact "$ENACT_HANDOFF_ARTIFACT" --artifact-id "$ENACT_HANDOFF_ARTIFACT_ID" --directory "$RUNNER_TEMP/enact-shard-manifest"
       env:
@@ -910,18 +1099,18 @@ jobs:
         ENACT_HANDOFF_ARTIFACT_ID: ${{ inputs.shard_manifest_artifact_id }}
     - name: Pin the Frozen Shard Manifest
       id: shard-manifest-pin
-      if: ${{ (matrix.shard_manifest_digest != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.shard_manifest_digest != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: echo "ENACT_SHARD_MANIFEST=$RUNNER_TEMP/enact-shard-manifest/manifest.json" >> "$GITHUB_ENV"
     - name: Cache reach Handoff on the Receiving Host
       id: reach-verified
-      if: ${{ (toJSON(matrix.needs_reach) != 'false' && (inputs.reach_map_ready == 'true' && env.ENACT_HOST_CACHE != '' && steps.reach-native.outputs.ready != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.reach_map_ready == 'true' && env.ENACT_HOST_CACHE != '' && steps.reach-native.outputs.ready != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci handoff reach --publish --artifact "$ENACT_HANDOFF_ARTIFACT" --directory "$RUNNER_TEMP/enact-reach"
       env:
         ENACT_HANDOFF_ARTIFACT: enact-reach-map
     - name: Download PR Recording Reach Map
       id: recording-reach-download
-      if: ${{ (toJSON(matrix.needs_reach) != 'false' && (inputs.recording_reach_ready == 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.recording_reach_ready == 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -1010,13 +1199,13 @@ jobs:
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_CONTROL_PR_HEAD_SHA: ${{ inputs.control_pr_head_sha }}
         ENACT_HANDOFF_READY: ${{ steps.reach-native.outputs.ready == 'true' || steps.reach-verified.outputs.ready == 'true' || (env.ENACT_HOST_CACHE == '' && steps.reach-download.outcome == 'success') }}
-        ENACT_NEEDS_REACH: ${{ toJSON(matrix.needs_reach) }}
+        ENACT_NEEDS_REACH: ${{ steps.plan.outputs.needs_reach }}
         ENACT_PIN_REACH_AGE_SHA256: ${{ inputs.pin_reach_age_sha256 }}
         ENACT_PIN_REACH_MAP_SHA256: ${{ inputs.pin_reach_map_sha256 }}
         ENACT_RECORDING_REACH_DOWNLOADED: ${{ steps.recording-reach-download.outcome == 'success' }}
         GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     - name: Fetch the Revisions Selection Ages By
-      if: ${{ (matrix.selects_in_job) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.selects_in_job == 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: |-
         FETCH="git fetch --no-tags --depth=1 --filter=blob:none origin"
@@ -1028,41 +1217,41 @@ jobs:
           done
         fi
       env:
-        ENACT_SELECT_BASE: ${{ matrix.select_base }}
+        ENACT_SELECT_BASE: ${{ steps.plan.outputs.select_base }}
     - name: Install Project Dependencies
-      if: ${{ (hashFiles('package.json') != '' && (contains(matrix.technology, 'typescript') || contains(matrix.technology, 'javascript') || contains(matrix.technology, 'node'))) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (hashFiles('package.json') != '' && (contains(steps.plan.outputs.technology, 'typescript') || contains(steps.plan.outputs.technology, 'javascript') || contains(steps.plan.outputs.technology, 'node'))) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: enact ci deps install node --manager pnpm --filters
       env:
         ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         ENACT_ENVIRONMENT_FILE: .enact/environments/checks/enve.cue
-        ENACT_MATRIX_FILTER_ARGS: ${{ matrix.filter_args }}
+        ENACT_MATRIX_FILTER_ARGS_FILE: ${{ runner.temp }}/enact-plan/filter_args.txt
         GITHUB_TOKEN: ""
         npm_config_build_from_source: "false"
     - name: Execute Component Task
       if: ${{ !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
-      run: eval "$ENACT_MATRIX_COMMAND"
+      run: bash -eo pipefail "$ENACT_MATRIX_COMMAND_FILE"
       env:
         AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
-        CI_COMPONENT: ${{ matrix.component }}
+        CI_COMPONENT: ${{ steps.plan.outputs.component }}
         ENACT_CACHE_WRITE: read_only
         ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        ENACT_ENVIRONMENT_FILE: ${{ matrix.environment_file || '' }}
+        ENACT_ENVIRONMENT_FILE: ${{ steps.plan.outputs.environment_file || '' }}
         ENACT_INPUT_FORCE_WARM_SUITES: ${{ inputs.force_warm_suites }}
-        ENACT_MATRIX_COMMAND: ${{ matrix.command }}
-        ENACT_MAX_PARALLEL: ${{ matrix.max_parallel }}
+        ENACT_MATRIX_COMMAND_FILE: ${{ runner.temp }}/enact-plan/command.sh
+        ENACT_MAX_PARALLEL: ${{ steps.plan.outputs.max_parallel }}
         ENACT_NO_DELTA_SCOPE: ${{ matrix.task_id }}
-        ENACT_PREEMPTION_NOTICE_SEC: ${{ matrix.preemption_notice_sec }}
+        ENACT_PREEMPTION_NOTICE_SEC: ${{ steps.plan.outputs.preemption_notice_sec }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
         ENACT_RECORD: ${{ (github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && 'every' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch) && 'auto' || 'off' }}
-        ENACT_RUNNER_ALLOCATION: ${{ matrix.env.ENACT_RUNNER_ALLOCATION }}
-        ENACT_RUNNER_TIER: ${{ matrix.runner_tier }}
+        ENACT_RUNNER_ALLOCATION: ${{ steps.plan.outputs.runner_allocation }}
+        ENACT_RUNNER_TIER: ${{ steps.plan.outputs.runner_tier }}
         ENACT_SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch }}
-        ENACT_SHARD_WEIGHTS: ${{ matrix.env.ENACT_SHARD_WEIGHTS || '' }}
-        ENACT_TOPOLOGY: ${{ matrix.topology }}
+        ENACT_SHARD_WEIGHTS: ${{ steps.plan.outputs.shard_weights }}
+        ENACT_TOPOLOGY: ${{ steps.plan.outputs.topology }}
     - name: Verify Recording Evidence
-      if: ${{ (success() && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && matrix.output_key == '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (success() && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) && steps.plan.outputs.output_key == '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: |-
         set -eu
         scope="${ENACT_RECORDING_SCOPE:-}"
@@ -1124,17 +1313,17 @@ jobs:
         AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID }}
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY }}
-        ENACT_COMPONENT_DIR: ${{ matrix.component_dir }}
-        ENACT_ENVIRONMENT_FILE: ${{ matrix.environment_file || '' }}
-        ENACT_JOB_SERVICES: ${{ matrix.services }}
-        ENACT_PREPARE_ENVIRONMENT_FILES: ${{ toJSON(matrix.preparation_environment_files || fromJSON('[]')) }}
+        ENACT_COMPONENT_DIR: ${{ steps.plan.outputs.component_dir }}
+        ENACT_ENVIRONMENT_FILE: ${{ steps.plan.outputs.environment_file || '' }}
+        ENACT_JOB_SERVICES: ${{ steps.plan.outputs.services }}
+        ENACT_PREPARE_ENVIRONMENT_FILES: ${{ steps.plan.outputs.preparation_environment_files || '[]' }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
         ENVE_CACHE_CONCURRENCY: "16"
         ENVE_CACHE_SECRET_KEY: ${{ secrets.ENVE_CACHE_SECRET_KEY || env.ENVE_CACHE_SECRET_KEY }}
         NIX_SECRET_KEY: ${{ secrets.NIX_SECRET_KEY || env.NIX_SECRET_KEY }}
     - name: Record Verified Output Fulfillment
       id: outputs-fulfillment-receipt
-      if: ${{ success() && (steps.outputs-host-lookup.outputs.cache-hit == 'true' || steps.outputs-host-recover.outputs.cache-hit == 'true' || steps.outputs-remote-lookup.outputs.cache-hit == 'true') && matrix.output_key != '' }}
+      if: ${{ success() && (steps.outputs-host-lookup.outputs.cache-hit == 'true' || steps.outputs-host-recover.outputs.cache-hit == 'true' || steps.outputs-remote-lookup.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '' }}
       run: |-
         set -eu
         if [ "${ENACT_HOST_HIT:-}" = "true" ]; then
@@ -1152,14 +1341,14 @@ jobs:
         echo "Recorded verified output fulfillment receipt (mode=$mode, task=$ENACT_TASK_ID, platform=$ENACT_OUTPUT_PLATFORM, key=$ENACT_OUTPUT_KEY)"
       env:
         ENACT_HOST_HIT: ${{ steps.outputs-host-lookup.outputs.cache-hit }}
-        ENACT_OUTPUT_KEY: ${{ matrix.output_key }}
+        ENACT_OUTPUT_KEY: ${{ steps.plan.outputs.output_key }}
         ENACT_OUTPUT_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
-        ENACT_OUTPUT_SLUG: ${{ matrix.output_slug }}
+        ENACT_OUTPUT_SLUG: ${{ steps.plan.outputs.output_slug }}
         ENACT_RECOVER_HIT: ${{ steps.outputs-host-recover.outputs.cache-hit }}
         ENACT_REMOTE_HIT: ${{ steps.outputs-remote-lookup.outputs.cache-hit }}
         ENACT_TASK_ID: ${{ matrix.task_id }}
     - name: Upload Telemetry [telemetry-${{ matrix.task_id }}]
-      if: ${{ (always()) && (!steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' || success() && (steps.outputs-host-lookup.outputs.cache-hit == 'true' || steps.outputs-host-recover.outputs.cache-hit == 'true' || steps.outputs-remote-lookup.outputs.cache-hit == 'true') && matrix.output_key != '') }}
+      if: ${{ (always()) && (!steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' || success() && (steps.outputs-host-lookup.outputs.cache-hit == 'true' || steps.outputs-host-recover.outputs.cache-hit == 'true' || steps.outputs-remote-lookup.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '') }}
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
@@ -1188,7 +1377,7 @@ jobs:
         retention-days: "1"
     - name: save Host Cache [node_build]
       id: save_host_cache_node_build
-      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', matrix.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-cache save --optional
       env:
@@ -1196,7 +1385,7 @@ jobs:
         ENACT_HOST_CACHE_PATHS: .turbo
     - name: save Host Cache [vitest_transforms]
       id: save_host_cache_vitest_transforms
-      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', matrix.caches), ',vitest_transforms,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',vitest_transforms,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci host-cache save
       env:
@@ -1204,7 +1393,7 @@ jobs:
         ENACT_HOST_CACHE_PATHS: .enact/state/cache/vitest
     - name: Check Package Caches for New Entries
       id: cache_delta
-      if: ${{ (!cancelled() && (steps.runner_caches.outputs.host == '' && steps.python_l1_cache.outputs.cache-hit != 'true' || steps.runner_caches.outputs.host == '' && steps.node_l1_cache.outputs.cache-hit != 'true') && env.ENACT_SAVE_EVENT == 'true' && (matrix.shard_index == '' || matrix.shard_index == 1 || matrix.shard_index == '1') && github.event_name != 'pull_request') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (!cancelled() && (steps.runner_caches.outputs.host == '' && steps.python_l1_cache.outputs.cache-hit != 'true' || steps.runner_caches.outputs.host == '' && steps.node_l1_cache.outputs.cache-hit != 'true') && env.ENACT_SAVE_EVENT == 'true' && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && github.event_name != 'pull_request') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       run: enact ci cache-delta check
       env:
@@ -1217,9 +1406,9 @@ jobs:
         ENACT_CACHE_HITS: |-
           python_l1_cache=${{ steps.python_l1_cache.outputs.cache-hit }}
           node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
-        ENACT_UV_PRUNE: ${{ contains(matrix.technology, 'python') && steps.python_l1_cache.outputs.cache-hit != 'true' }}
+        ENACT_UV_PRUNE: ${{ contains(steps.plan.outputs.technology, 'python') && steps.python_l1_cache.outputs.cache-hit != 'true' }}
     - name: Save Python build & venv cache
-      if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(matrix.technology, 'python') && steps.runner_caches.outputs.host == '' && hashFiles('uv.lock', 'pyproject.toml', 'requirements.txt', 'poetry.lock', 'enve.lock') != '' && (matrix.shard_index == '' || matrix.shard_index == 1 || matrix.shard_index == '1') && steps.cache_delta.outputs.python_l1_cache == 'true') && github.event_name != 'pull_request' && steps.python_l1_cache.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(steps.plan.outputs.technology, 'python') && steps.runner_caches.outputs.host == '' && hashFiles('uv.lock', 'pyproject.toml', 'requirements.txt', 'poetry.lock', 'enve.lock') != '' && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.cache_delta.outputs.python_l1_cache == 'true') && github.event_name != 'pull_request' && steps.python_l1_cache.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/cache/save@v6
       with:
@@ -1229,7 +1418,7 @@ jobs:
           /tmp/.cache/pip
     - parallel:
       - name: Save Node dependency cache
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && (contains(matrix.technology, 'typescript') || contains(matrix.technology, 'javascript') || contains(matrix.technology, 'node')) && steps.cache_delta.outputs.node_l1_cache == 'true' && (matrix.shard_index == '' || matrix.shard_index == 1 || matrix.shard_index == '1') && steps.runner_caches.outputs.host == '') && github.event_name != 'pull_request' && steps.node_l1_cache.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && (contains(steps.plan.outputs.technology, 'typescript') || contains(steps.plan.outputs.technology, 'javascript') || contains(steps.plan.outputs.technology, 'node')) && steps.cache_delta.outputs.node_l1_cache == 'true' && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.runner_caches.outputs.host == '') && github.event_name != 'pull_request' && steps.node_l1_cache.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
@@ -1239,63 +1428,63 @@ jobs:
             .enact/state/pnpm-cache
             node_modules/.cache
       - name: Save Cache [node_build]
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', matrix.caches), ',node_build,') && (matrix.shard_index == '' || matrix.shard_index == 1 || matrix.shard_index == '1') && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && github.event_name != 'pull_request' && steps.cache_node_build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && github.event_name != 'pull_request' && steps.cache_node_build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.cache_node_build.outputs.cache-primary-key }}
           path: .turbo
       - name: Save Cache [vitest_transforms]
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', matrix.caches), ',vitest_transforms,') && (matrix.shard_index == '' || matrix.shard_index == 1 || matrix.shard_index == '1') && steps.host_cache_vitest_transforms.outputs.hit != 'true' && steps.cache_vitest_transforms.outputs.cache-primary-key != '') && github.event_name != 'pull_request' && steps.cache_vitest_transforms.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',vitest_transforms,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_vitest_transforms.outputs.hit != 'true' && steps.cache_vitest_transforms.outputs.cache-primary-key != '') && github.event_name != 'pull_request' && steps.cache_vitest_transforms.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.cache_vitest_transforms.outputs.cache-primary-key }}
           path: .enact/state/cache/vitest
     - name: Save Built Outputs to the Host Cache
-      if: ${{ success() && steps.runner_caches.outputs.host != '' && !steps.skip.outputs.hit && matrix.output_key != '' }}
+      if: ${{ success() && steps.runner_caches.outputs.host != '' && !steps.skip.outputs.hit && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs save
       env:
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
     - name: Copy Host-Cached Outputs for GitHub's Cache
       id: outputs-publish
-      if: ${{ success() && steps.outputs-host-lookup.outputs.cache-hit == 'true' && (steps.outputs-lookup.outputs.cache-hit != 'true' || (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) && steps.outputs-remote-lookup.outputs.cache-hit != 'true') && matrix.output_key != '' }}
+      if: ${{ success() && steps.outputs-host-lookup.outputs.cache-hit == 'true' && (steps.outputs-lookup.outputs.cache-hit != 'true' || (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) && steps.outputs-remote-lookup.outputs.cache-hit != 'true') && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs restore-build
       env:
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
     - name: Cache Built Outputs
       id: cache_outputs
-      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && matrix.output_key != '' }}
+      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       uses: actions/cache/save@v6
       with:
-        key: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        path: ${{ matrix.output_paths }}
+        key: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        path: ${{ steps.plan.outputs.output_paths }}
     - name: Verify Built Outputs Cached
       id: outputs_cached
-      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && steps.cache_outputs.outcome == 'success' && matrix.output_key != '' }}
+      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && steps.cache_outputs.outcome == 'success' && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       uses: actions/cache/restore@v6
       with:
-        key: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
+        key: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
         lookup-only: "true"
-        path: ${{ matrix.output_paths }}
+        path: ${{ steps.plan.outputs.output_paths }}
     - name: Upload Built Outputs Artifact
-      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && (steps.cache_outputs.outcome != 'success' || steps.outputs_cached.outputs.cache-hit != 'true') && matrix.output_key != '' }}
+      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && (steps.cache_outputs.outcome != 'success' || steps.outputs_cached.outputs.cache-hit != 'true') && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         if-no-files-found: error
         include-hidden-files: "true"
-        name: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}
-        path: ${{ matrix.output_paths }}
+        name: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.plan.outputs.output_paths }}
         retention-days: "1"
     - name: Save Built Outputs to the Remote Cache
-      if: ${{ success() && (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) && steps.outputs-remote-lookup.outputs.cache-hit != 'true' && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && matrix.output_key != '' }}
+      if: ${{ success() && (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) && steps.outputs-remote-lookup.outputs.cache-hit != 'true' && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs remote-save
       env:
@@ -1303,6 +1492,6 @@ jobs:
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY }}
         ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        ENACT_OUTPUTS_KEY: enact-outputs-${{ matrix.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.output_key }}
-        ENACT_OUTPUTS_PATHS: ${{ matrix.output_paths }}
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}

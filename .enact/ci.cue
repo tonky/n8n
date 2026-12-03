@@ -26,6 +26,7 @@ pipeline: schema.#Pipeline & {
 	}
 	ci: {
 		gate:           true
+		plan_artifact:  true
 		soft_placement: {fallback_seconds: 15}
 		scheduler: {makespan_tolerance: 1.05}
 		history: {workflow: ".github/workflows/enact-ci.yml"}
