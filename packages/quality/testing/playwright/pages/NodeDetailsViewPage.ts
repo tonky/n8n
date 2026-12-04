@@ -824,8 +824,23 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async addFixedCollectionProperty(propertyName: string, index?: number) {
 		const picker = this.getFixedCollectionPropertyPicker(index);
-		await picker.locator('input').click();
-		await this.getVisiblePopoverOption(propertyName, { exact: true }).click();
+		const select = picker.locator('.el-select');
+		const combobox = picker.locator('input[role="combobox"]');
+
+		await expect(async () => {
+			if ((await combobox.getAttribute('aria-expanded')) !== 'true') {
+				await select.click();
+				await expect(combobox).toHaveAttribute('aria-expanded', 'true');
+			}
+			const listboxId = await combobox.getAttribute('aria-controls');
+			if (!listboxId) {
+				throw new Error('The fixed collection property picker has no associated listbox');
+			}
+			await this.page
+				.locator(`[id=${JSON.stringify(listboxId)}]`)
+				.getByRole('option', { name: propertyName, exact: true })
+				.click({ timeout: 2000 });
+		}).toPass({ timeout: 20000 });
 	}
 
 	getParameterItemWithText(text: string) {

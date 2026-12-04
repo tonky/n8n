@@ -418,7 +418,7 @@ pipeline: schema.#Pipeline & {
 
 		"nodes-base": {
 			let P = _packages["nodes-base"]
-			resources:        {cpus: 2.0, memory_mb: 6144}
+			resources:        {cpus: 2.0, memory_mb: 8192}
 			record_resources: {cpus: 4.0, memory_mb: 8192}
 			let Services = {kafka: n8n.services.kafka, mysql: n8n.services.mysql}
 			// Its services are the integration job's: the unit suite starts none.
