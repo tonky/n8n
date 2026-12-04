@@ -418,19 +418,24 @@ pipeline: schema.#Pipeline & {
 
 		"nodes-base": {
 			let P = _packages["nodes-base"]
-			resources:        {cpus: 2.0, memory_mb: 8192}
+			resources:        {cpus: 2.0, memory_mb: 6144}
 			record_resources: {cpus: 4.0, memory_mb: 8192}
 			let Services = {kafka: n8n.services.kafka, mysql: n8n.services.mysql}
 			// Its services are the integration job's: the unit suite starts none.
 			services: Services
 			jobs: {
-				test: services: false
+				test: {
+					services:  false
+					resources: {cpus: 2.0, memory_mb: 8192}
+				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
 				// them by hand, test:integration:skip). Kafka's and MySQL's reach enve's broker and
 				// server (N8N_TEST_KAFKA_BROKER, N8N_TEST_MYSQL_*: patches/0001), not testcontainers.
 				integration: {
 					recorder:     "own_linux"
 					recorded_by:  ["enact-node"]
+					shards:       1
+					resources:    {cpus: 2.0, memory_mb: 4096}
 					target_scope: _target_scope & {#dir: P.dir, #tests: [P.dir + "/{credentials,nodes}/**/*.integration.test.ts"]}
 					tasks: [{
 						name:    "integration"
