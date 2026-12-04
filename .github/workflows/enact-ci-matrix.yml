@@ -36,6 +36,9 @@ on:
       reach_map_ready:
         type: string
         required: false
+      recording_reach_artifact:
+        type: string
+        required: false
       recording_reach_ready:
         type: string
         required: false
@@ -621,18 +624,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="1e654e3a20d0a6d0a25c7ae5b2121a4ea1ef2c2286e54fa343f5117ba1ec7790"
+            S_enact="f98d0b476012fecc74caf32634a5a2c1112198725da1f68784c005cffd2e619d"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b337dac5f80e674e112c1ae2f3987668a857f15c9aa0c87fc62e2aa53e79da3d"
+            S_enact="ae77bad3e53d1419f179060dde454c6736770213292b5c0a9f3a611b7297834d"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
             S_loader="c5597efa8ea623eeba7269c6fbfa806c5610193ccb25675fdf493af6dc17b1da"
             ;;
         esac
-        tag="enact-bin-76b65a827eca84c3"
+        tag="enact-bin-b39ed5ba9a9c9ac9"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -768,7 +771,10 @@ jobs:
       run: |-
         export ENACT_HISTORY_DIR="$RUNNER_TEMP/enact-history"
         printf 'ENACT_HISTORY_DIR=%s\n' "$ENACT_HISTORY_DIR" >> "$GITHUB_ENV"
-        enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --output "$ENACT_HISTORY_DIR"
+        enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --output "$ENACT_HISTORY_DIR" --plan "$ENACT_PLAN_FILE" --task-id "$ENACT_TASK_ID"
+      env:
+        ENACT_PLAN_FILE: ${{ runner.temp }}/enact-plan/enact-plan.json
+        ENACT_TASK_ID: ${{ matrix.task_id }}
     - name: Cache history Handoff on the Receiving Host
       if: ${{ (env.ENACT_HOST_CACHE != '' && steps.history-host.outputs.ready != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
@@ -1014,9 +1020,19 @@ jobs:
     - name: Check enve Stores into the Host Cache
       if: ${{ (steps.runner_caches.outputs.host != '') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       run: enact ci check-store
+    - name: Verify GitHub-Cached Built Outputs
+      id: outputs-github-verify
+      if: ${{ ((steps.plan.outputs.output_keys != '' && steps.plan.outputs.output_keys != 'null' && steps.plan.outputs.output_keys != '{}')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      run: enact ci host-outputs verify-github
+      env:
+        ENACT_OUTPUTS_NEEDED: ${{ steps.plan.outputs.output_keys }}
+        ENACT_OUTPUTS_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
+        ENACT_OUTPUTS_PRODUCERS_FILE: ${{ runner.temp }}/enact-outputs-producers.json
+        ENACT_OUTPUTS_STEPS: ${{ toJson(steps) }}
     - name: Restore Built Outputs Artifact (@n8n/db:build)
       id: outputs-artifact--n8n-db--build
-      if: ${{ (fromJson(steps.plan.outputs.output_keys)['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true' && steps.outputs--n8n-db--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['-n8n-db--build'] != '' && steps.outputs-host.outputs['-n8n-db--build'] != 'true' && steps.outputs-remote.outputs['-n8n-db--build'] != 'true' && (steps.outputs--n8n-db--build.outputs.cache-hit != 'true' || steps.outputs-github-verify.outputs['-n8n-db--build'] != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -1024,7 +1040,7 @@ jobs:
         path: '.'
     - name: Restore Built Outputs Artifact (cli:build)
       id: outputs-artifact-cli--build
-      if: ${{ (fromJson(steps.plan.outputs.output_keys)['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true' && steps.outputs-cli--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['cli--build'] != '' && steps.outputs-host.outputs['cli--build'] != 'true' && steps.outputs-remote.outputs['cli--build'] != 'true' && (steps.outputs-cli--build.outputs.cache-hit != 'true' || steps.outputs-github-verify.outputs['cli--build'] != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -1032,7 +1048,7 @@ jobs:
         path: '.'
     - name: Restore Built Outputs Artifact (playwright:build)
       id: outputs-artifact-playwright--build
-      if: ${{ (fromJson(steps.plan.outputs.output_keys)['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true' && steps.outputs-playwright--build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (fromJson(steps.plan.outputs.output_keys)['playwright--build'] != '' && steps.outputs-host.outputs['playwright--build'] != 'true' && steps.outputs-remote.outputs['playwright--build'] != 'true' && (steps.outputs-playwright--build.outputs.cache-hit != 'true' || steps.outputs-github-verify.outputs['playwright--build'] != 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
@@ -1107,11 +1123,11 @@ jobs:
         ENACT_HANDOFF_ARTIFACT: enact-reach-map
     - name: Download PR Recording Reach Map
       id: recording-reach-download
-      if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.recording_reach_ready == 'true')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      if: ${{ (steps.plan.outputs.needs_reach != 'false' && (inputs.recording_reach_ready == 'true' && inputs.recording_reach_artifact != '')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
-        name: enact-recording-reach-a${{ github.run_attempt }}
+        name: ${{ inputs.recording_reach_artifact }}
         path: ${{ runner.temp }}/enact-recording-reach
     - name: Plan with the Detected Reach Map
       id: reach-pin
@@ -1189,6 +1205,8 @@ jobs:
           fi
           if [ "${ENACT_RECORDING_REACH_DOWNLOADED:-}" = true ] && [ -s "$RUNNER_TEMP/enact-recording-reach/map.bin" ]; then
             echo "ENACT_RECORDING_REACH_FILE=$RUNNER_TEMP/enact-recording-reach/map.bin" >> "$GITHUB_ENV"
+          elif [ "${ENACT_RECORDING_REACH_READY:-}" = true ]; then
+            echo "::warning::PR recording reach hint unavailable (artifact='${ENACT_RECORDING_REACH_ARTIFACT:-}'); falling back to protected base reach map" >&2
           fi
         fi
       env:
@@ -1199,7 +1217,9 @@ jobs:
         ENACT_NEEDS_REACH: ${{ steps.plan.outputs.needs_reach }}
         ENACT_PIN_REACH_AGE_SHA256: ${{ inputs.pin_reach_age_sha256 }}
         ENACT_PIN_REACH_MAP_SHA256: ${{ inputs.pin_reach_map_sha256 }}
+        ENACT_RECORDING_REACH_ARTIFACT: ${{ inputs.recording_reach_artifact }}
         ENACT_RECORDING_REACH_DOWNLOADED: ${{ steps.recording-reach-download.outcome == 'success' }}
+        ENACT_RECORDING_REACH_READY: ${{ inputs.recording_reach_ready }}
         GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     - name: Fetch the Revisions Selection Ages By
       if: ${{ (steps.plan.outputs.selects_in_job == 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1470,17 +1490,8 @@ jobs:
         key: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
         lookup-only: "true"
         path: ${{ steps.plan.outputs.output_paths }}
-    - name: Upload Built Outputs Artifact
-      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && (steps.cache_outputs.outcome != 'success' || steps.outputs_cached.outputs.cache-hit != 'true') && steps.plan.outputs.output_key != '' }}
-      continue-on-error: true
-      uses: actions/upload-artifact@v7
-      with:
-        if-no-files-found: error
-        include-hidden-files: "true"
-        name: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}
-        path: ${{ steps.plan.outputs.output_paths }}
-        retention-days: "1"
     - name: Save Built Outputs to the Remote Cache
+      id: outputs-remote-save
       if: ${{ success() && (github.event_name == 'schedule' || github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) && steps.outputs-remote-lookup.outputs.cache-hit != 'true' && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '' }}
       continue-on-error: true
       run: enact ci host-outputs remote-save
@@ -1492,3 +1503,23 @@ jobs:
         ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
         ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
+    - name: Pack Built Outputs Artifact
+      id: outputs-pack-artifact
+      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && (steps.cache_outputs.outcome != 'success' || steps.outputs_cached.outputs.cache-hit != 'true' || !steps.skip.outputs.hit && steps.outputs-lookup.outputs.cache-hit == 'true') && steps.plan.outputs.output_key != '' }}
+      continue-on-error: true
+      run: enact ci host-outputs pack-artifact
+      env:
+        ENACT_OUTPUTS_KEY: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}
+        ENACT_OUTPUTS_PATHS: ${{ steps.plan.outputs.output_paths }}
+    - name: Upload Built Outputs Artifact
+      id: outputs-upload-artifact
+      if: ${{ success() && (!steps.skip.outputs.hit || steps.outputs-publish.outputs.cache-hit == 'true') && (steps.cache_outputs.outcome != 'success' || steps.outputs_cached.outputs.cache-hit != 'true' || !steps.skip.outputs.hit && steps.outputs-lookup.outputs.cache-hit == 'true') && steps.outputs-pack-artifact.outcome == 'success' && steps.plan.outputs.output_key != '' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        compression-level: "0"
+        if-no-files-found: error
+        include-hidden-files: "true"
+        name: enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}
+        path: .enact/state/cache/enact-outputs-${{ steps.plan.outputs.output_slug }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.output_key }}.tar.zst
+        retention-days: "1"
