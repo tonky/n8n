@@ -24,6 +24,10 @@ package schema
 	environment_file?: #EnvironmentFile
 	name?:   string
 	worker?: string
+	// Opt out of fleet-wide `ci.soft_placement` spillover for this job. When `false`
+	// and a worker with `host_id` is pinned, emits a hard-pinned `runs-on` directly
+	// targeting that host without `[enact-prefer=...;wait=...]` spillover.
+	soft_placement?: bool
 	// The CPU architecture its runner must have, or `any`. Unset, CI's plan resolves one:
 	// the fleet's one architecture its `enve.lock` covers, else its outputs group's (a
 	// builder and its consumers share one, chosen by when they finish: CI caches outputs
@@ -94,6 +98,21 @@ package schema
 	events?: [...#JobEvent]
 	// Optional technology override for this job (default: inherits component.technology).
 	technology?: #TechnologyMode | [...#TechnologyMode]
+	// Lightweight producer for this job's effective collection identity digest (`sha256:<hex>`)
+	// when its test runner applies configured collection exclusions (e.g. a CI marker gate or
+	// suite-level `-m` expression). Scoped-complete footprints recorded for this suite are
+	// admitted only when the produced digest matches the footprint's `collection_identity`.
+	collection_identity?: #CollectionIdentity
+}
+
+// Lightweight collection identity producer for a job's configured exclusion role.
+#CollectionIdentity: {
+	// Command run from the repository root printing the job's effective collection identity
+	// digest (`sha256:<hex>`) on stdout. Non-zero exit or empty/invalid output fails closed.
+	command: string & !=""
+	// Repository-relative files or directories `command` reads (added to Detect's sparse
+	// checkout cone so the command runs without checking out the job's full workspace).
+	inputs?: [...string]
 }
 
 #JobEvent: "pull_request" | "push" | "workflow_dispatch" | "merge_group" | "schedule"
@@ -221,14 +240,26 @@ package schema
 	// naming no runner). Unset, on a fleet of several architectures they ask the labels
 	// every worker carries, so any host serves them; else the "standard" worker.
 	control_worker?: string
-	gate?:           bool | *false
-	plan_artifact?:  bool | *false
+	gate?:                bool | *false
+	collector_inventory?: bool | *false
+	boot_surface_confirmation?: {
+		command:               string
+		dumper_schema_version: string
+		fixture_profile:       string
+		authority?:            *"off" | "equality_only"
+		locked_env_file?:      string
+		locked_env_digest?:    string
+		worker?:               string
+		timeout_minutes?:      int & >0
+	}
+	plan_artifact?:       bool | *false
 	dispatch?:       *"static" | "work_stealing"
 	work_stealing?:  #WorkStealingConfig
 
 	// Global concurrency limits across the pipeline
 	concurrency?: {
-		max_parallel_jobs?: int
+		max_parallel_jobs?:      int
+		hosted_control_reserve?: int & >=0
 	}
 
 	// PR labels and branch prefixes that make a run skip the task cache, besides
@@ -320,6 +351,23 @@ package schema
 	// Default showcase/integration branch head in the remote cache that `auto_pull` and
 	// `enact reach store pull` consult alongside the current and default branches.
 	branch?: string
+	// Dedicated ephemeral PR-only remote cache bucket (isolated from the protected primary
+	// bucket) for same-repo PR result reuse and local dev read-only pre-push reuse.
+	pr?: #PrRemoteCache
+}
+
+// Dedicated ephemeral PR-only remote cache bucket configuration (`ci.remote_cache.pr`).
+#PrRemoteCache: {
+	secrets: {
+		bucket:                  string | *"R2_PR_BUCKET"
+		endpoint?:               string
+		access_key_id:           string | *"R2_PR_ACCESS_KEY_ID"
+		secret_access_key:       string | *"R2_PR_SECRET_ACCESS_KEY"
+		read_access_key_id?:     string
+		read_secret_access_key?: string
+	}
+	public_url?: string
+	ttl_days?:   int & >=1 & <=90 | *14
 }
 
 // enact and enve built from the repository's own sources: one CI job builds them into `bin/`
@@ -676,6 +724,15 @@ package schema
 	// projected slice identical, those suites' footprints neither age nor select on the
 	// file; any parse failure, deletion, or missing section fails closed (whole-file).
 	projected_inputs?: [...#ProjectedInput]
+	// Opt-in fail-closed producer-output absence narrowing: list of approved `#Job.outputs`
+	// output roots/globs (e.g. `["public/build"]` or `["public/build/**"]`). For listed
+	// paths only, a suite that does not materialize the producer (no direct/transitive
+	// `needs`, no materializing `footprints_from` borrower, no checkout-cone include of the
+	// output root) and recorded positive `absent` evidence for a probe of that path is not
+	// selected by edits to the producer's inputs. Direct reads, directory listings,
+	// present/conflicting entries, explicit `analysis.derived` rules, unlisted outputs, and
+	// missing metadata remain fail-closed. Default: empty (disabled).
+	producer_absence_narrowing?: [...string]
 }
 
 #ProjectedInput: {

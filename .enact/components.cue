@@ -237,6 +237,7 @@ pipeline: schema.#Pipeline & {
 	}
 
 	components: {
+		[string]: environment_file: *"enve.cue" | string
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
