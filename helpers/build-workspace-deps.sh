@@ -147,6 +147,9 @@ if [ -n "$stamp_dir" ]; then
     [ "$missing" -eq 0 ] && exit 0
     filters=()
     for filter in "$@"; do filters+=("--filter=$filter"); done
+    if [ ! -d packages/frontend/editor-ui/vite ]; then
+      filters+=("--filter=!n8n-editor-ui")
+    fi
     pnpm turbo run "$task" "${filters[@]}" --output-logs=errors-only
     for filter in "$@"; do
       fk="$(printf "%s\0%s" "$task" "$filter" | cksum | awk "{print \$1 \"-\" \$2}")"
@@ -157,6 +160,9 @@ if [ -n "$stamp_dir" ]; then
 fi
 filters=()
 for filter in "$@"; do filters+=("--filter=$filter"); done
+if [ ! -d packages/frontend/editor-ui/vite ]; then
+  filters+=("--filter=!n8n-editor-ui")
+fi
 if [ "$only_build" -eq 1 ]; then
   "$enact" helper lock workspace-build -- \
     pnpm turbo run "$task" "${turbo_flags[@]}" "${filters[@]}" --output-logs=errors-only
