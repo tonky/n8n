@@ -72,7 +72,15 @@ copy_tsbuildinfo "$CACHE_BASE/root" "$ABS_PKG_DIR"
 
 (
   cd "$REPO_ROOT"
-  pnpm turbo run --only --env-mode=loose typecheck "--filter=$pkg_name" --output-logs=errors-only
+  if [ "$pkg_name" = "n8n-editor-ui" ]; then
+    # Upstream package.json wraps vue-tsc in cross-env with an 8 GiB cap and no incremental cache.
+    # Invoke vue-tsc directly so frontend:typecheck's own NODE_OPTIONS and .turbo tsbuildinfo apply.
+    mkdir -p "$ABS_PKG_DIR/.turbo"
+    pnpm --dir "$ABS_PKG_DIR" exec vue-tsc --noEmit --incremental \
+      --tsBuildInfoFile "$ABS_PKG_DIR/.turbo/vue-tsc.tsbuildinfo"
+  else
+    pnpm turbo run --only --env-mode=loose typecheck "--filter=$pkg_name" --output-logs=errors-only
+  fi
 )
 
 copy_tsbuildinfo "$ABS_PKG_DIR/.turbo" "$CACHE_BASE/dot-turbo"

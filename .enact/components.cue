@@ -237,6 +237,7 @@ pipeline: schema.#Pipeline & {
 	}
 
 	components: {
+		[string]: environment_file: *"enve.cue" | string
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
@@ -362,8 +363,9 @@ pipeline: schema.#Pipeline & {
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 				}
 				typecheck: {
-					resources: {cpus: 2.0, memory_mb: 7168}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+					worker:    "github"
+					resources: {cpus: 2.0, memory_mb: 10240}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=10240"}]
 				}
 				test: tasks: [{name: "Run Tests", command: _vitest, timeout: _wholeSuiteTimeout}]
 			}
@@ -397,6 +399,12 @@ pipeline: schema.#Pipeline & {
 
 		"@n8n/node-cli": jobs: {
 			test: {resource_forecast: {mode: "advisory"}}
+		}
+
+		"@n8n/performance": jobs: {
+			// microbenchmarks depends on cli (`n8n`), whose package.json declares `n8n-editor-ui: workspace:*`
+			// for runtime serving; it never imports editor-ui, so reuse cli:build's verified backend outputs.
+			typecheck: needs: ["cli:build"]
 		}
 
 		"@n8n/code-health": {
@@ -639,9 +647,13 @@ pipeline: schema.#Pipeline & {
 				}]
 			}
 			jobs: {
+				lint: needs: ["build"]
 				typecheck: {
 					// Cold cli:typecheck peaks above 6 GiB RSS (n8n #145); give V8's 6144 MiB heap
 					// 2 GiB cgroup headroom for native/turbo overhead.
+					// Reuse cli:build's verified backend outputs instead of letting turbo traverse
+					// packages/cli/package.json's runtime `n8n-editor-ui: workspace:*` edge.
+					needs: ["build"]
 					resources: {cpus: 2.0, memory_mb: 8192}
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 				}
@@ -682,6 +694,8 @@ pipeline: schema.#Pipeline & {
 				// recording shard traces at most 2 workers (helpers/vitest-runner.sh).
 				migrate: {
 					needs: ["build"]
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 9 GiB recording shards never queue behind frontend:test on ibp8 (l7 caps at 8 GiB, mac1 is ARM64).
+					worker:           "github"
 					recorder:         "own_linux"
 					recorded_by:      ["enact-node", "n8n-services"]
 					shards:           4
@@ -707,6 +721,8 @@ pipeline: schema.#Pipeline & {
 				// Its one script runs up to four nonempty partitions; a reached command runs all tests.
 				migrate_sqlite: {
 					needs: ["build"]
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 12 GiB c4m12g never bottlenecks on ibp8.
+					worker: "github"
 					services: false
 					shards: 1
 					resources: {cpus: 4.0, memory_mb: 10240}
@@ -885,6 +901,8 @@ pipeline: schema.#Pipeline & {
 				}
 				dev_server_smoke: {
 					name:             "Dev-Server Boot Smoke"
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 12 GiB c4m12g recording never bottlenecks on ibp8.
+					worker:           "github"
 					services:         false
 					needs:            ["build", "@n8n/db:build"]
 					recorder:         "trace"
