@@ -400,6 +400,12 @@ pipeline: schema.#Pipeline & {
 			test: {resource_forecast: {mode: "advisory"}}
 		}
 
+		"@n8n/performance": jobs: {
+			// microbenchmarks depends on cli (`n8n`), whose package.json declares `n8n-editor-ui: workspace:*`
+			// for runtime serving; it never imports editor-ui, so reuse cli:build's verified backend outputs.
+			typecheck: needs: ["cli:build"]
+		}
+
 		"@n8n/code-health": {
 			let P = _packages["@n8n/code-health"]
 			workspace_scope: include: [P.dir, "packages"]
@@ -640,9 +646,13 @@ pipeline: schema.#Pipeline & {
 				}]
 			}
 			jobs: {
+				lint: needs: ["build"]
 				typecheck: {
 					// Cold cli:typecheck peaks above 6 GiB RSS (n8n #145); give V8's 6144 MiB heap
 					// 2 GiB cgroup headroom for native/turbo overhead.
+					// Reuse cli:build's verified backend outputs instead of letting turbo traverse
+					// packages/cli/package.json's runtime `n8n-editor-ui: workspace:*` edge.
+					needs: ["build"]
 					resources: {cpus: 2.0, memory_mb: 8192}
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 				}

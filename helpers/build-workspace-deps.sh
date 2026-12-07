@@ -96,7 +96,7 @@ if [ "$task" = "build:unchecked" ] && [ -d .enact ]; then
           if [ -d packages/@n8n/db ] && [ ! -f packages/@n8n/db/dist/index.d.ts ] && [ "${ENACT_COMPONENT:-}:${ENACT_JOB:-}" != "@n8n/db:build" ]; then
             "$enact" helper ensure-outputs @n8n/db:build || true
           fi
-          if [ "${ENACT_JOB:-}" = "lint" ] || [ "${ENACT_JOB:-}" = "typecheck" ]; then
+          if [ "${ENACT_JOB:-}" = "lint" ] || [ "${ENACT_JOB:-}" = "typecheck" ] || [ "${ENACT_JOB:-}" = "unit" ]; then
             [ -f .enact/state/outputs/playwright--build.key ] && exit 0
             set -- \
               '@n8n/db^...' \
@@ -115,8 +115,8 @@ if [ "$task" = "build:unchecked" ] && [ -d .enact ]; then
           fi
         fi
         ;;
-      n8n...)
-        if [ $# -eq 1 ] && [ "${ENACT_COMPONENT:-}:${ENACT_JOB:-}" != "cli:build" ] && [ "${ENACT_COMPONENT:-}:${ENACT_JOB:-}" != "playwright:build" ]; then
+      n8n... | n8n^... | @n8n/performance^...)
+        if [ "${ENACT_COMPONENT:-}:${ENACT_JOB:-}" != "cli:build" ] && [ "${ENACT_COMPONENT:-}:${ENACT_JOB:-}" != "playwright:build" ]; then
           exec "$enact" helper ensure-outputs cli:build
         fi
         ;;
@@ -129,40 +129,42 @@ if [ "$task" = "build:unchecked" ] && [ -d .enact ]; then
   fi
 fi
 if [ -n "$stamp_dir" ]; then
+  exclusions=()
+  for filter in "$@"; do
+    case "$filter" in
+      !*) exclusions+=("$filter") ;;
+    esac
+  done
+  exclusions_key=""
+  if [ ${#exclusions[@]} -gt 0 ]; then
+    exclusions_key="$(printf '%s\n' "${exclusions[@]}" | LC_ALL=C sort -u)"
+  fi
   missing=0
   for filter in "$@"; do
-    fk="$(printf '%s\0%s' "$task" "$filter" | cksum | awk '{print $1 "-" $2}')"
+    fk="$(printf '%s\0%s\0%s' "$task" "$filter" "$exclusions_key" | cksum | awk '{print $1 "-" $2}')"
     [ -f "$stamp_dir/filter-$fk.done" ] || { missing=1; break; }
   done
   [ "$missing" -eq 0 ] && exit 0
-  filters=()
-  for filter in "$@"; do filters+=("--filter=$filter"); done
   "$enact" helper lock workspace-build -- bash -e -c '
-    stamp_dir="$1"; task="$2"; shift 2
+    stamp_dir="$1"; task="$2"; exclusions_key="$3"; shift 3
     missing=0
     for filter in "$@"; do
-      fk="$(printf "%s\0%s" "$task" "$filter" | cksum | awk "{print \$1 \"-\" \$2}")"
+      fk="$(printf "%s\0%s\0%s" "$task" "$filter" "$exclusions_key" | cksum | awk "{print \$1 \"-\" \$2}")"
       [ -f "$stamp_dir/filter-$fk.done" ] || { missing=1; break; }
     done
     [ "$missing" -eq 0 ] && exit 0
     filters=()
     for filter in "$@"; do filters+=("--filter=$filter"); done
-    if [ ! -d packages/frontend/editor-ui/vite ]; then
-      filters+=("--filter=!n8n-editor-ui")
-    fi
     pnpm turbo run "$task" "${filters[@]}" --output-logs=errors-only
     for filter in "$@"; do
-      fk="$(printf "%s\0%s" "$task" "$filter" | cksum | awk "{print \$1 \"-\" \$2}")"
+      fk="$(printf "%s\0%s\0%s" "$task" "$filter" "$exclusions_key" | cksum | awk "{print \$1 \"-\" \$2}")"
       : > "$stamp_dir/filter-$fk.done"
     done
-  ' _ "$stamp_dir" "$task" "$@"
+  ' _ "$stamp_dir" "$task" "$exclusions_key" "$@"
   exit 0
 fi
 filters=()
 for filter in "$@"; do filters+=("--filter=$filter"); done
-if [ ! -d packages/frontend/editor-ui/vite ]; then
-  filters+=("--filter=!n8n-editor-ui")
-fi
 if [ "$only_build" -eq 1 ]; then
   "$enact" helper lock workspace-build -- \
     pnpm turbo run "$task" "${turbo_flags[@]}" "${filters[@]}" --output-logs=errors-only

@@ -54,18 +54,18 @@ pipeline: schema.#Pipeline & {
 				case "$(uname -m)" in
 				  aarch64|arm64)
 				    P=linux-aarch64
-				    S_enact="462ce7d36ff7e4598396f096b0802e113b6e6585365fb5331d0fa24147f530cc"
+				    S_enact="87c2010f43d23570ab892430a651780db0e302ae60aadbcd08486ec92bb25ad7"
 				    S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
 				    S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
 				    ;;
 				  *)
 				    P=linux-x86_64
-				    S_enact="c06f0ac84de4d54ef59251563663fdc32c0e1bacdea6181c616b960f4a9a3f73"
+				    S_enact="105048aa04974ad1ba4e488e424a6305ea3be74c7cf2e5e60612f97dfd64cac0"
 				    S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-				    S_loader="97b1d220170dcb06d4155149a125ed4dcd36894f57b4e39985d723fe61a14579"
+				    S_loader="27625b0d1faa7506c6e37b8990066e4864d6ae73ba75e04eaed0740a25fdceea"
 				    ;;
 				esac
-				tag="enact-bin-c86459bf8d491eb4"
+				tag="enact-bin-60518e9ea31791a5"
 				base="https://github.com/tonky/n8n/releases/download/$tag"
 				dest="${ENACT_BINARIES_DIR:?}/$P"
 				mkdir -p "$dest"

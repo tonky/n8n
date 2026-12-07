@@ -59,7 +59,7 @@ jobs:
               if [ "${count:-300}" -ge 300 ]; then
                 full_warm=1
               else
-                printf '%s' "$raw_json" | jq -r '.files[].filename' > "$files_tmp" 2>/dev/null || full_warm=1
+                printf '%s' "$raw_json" | jq -r '.files[] | .filename, (.previous_filename // empty)' > "$files_tmp" 2>/dev/null || full_warm=1
               fi
             else
               full_warm=1
@@ -80,7 +80,7 @@ jobs:
             [ -n "$f" ] || continue
             if [ "${ENACT_WARM_HAS_NODE:-false}" = "true" ]; then
               case "$f" in
-                package.json|*/package.json|pnpm-lock.yaml|*/pnpm-lock.yaml|package-lock.json|*/package-lock.json|yarn.lock|*/yarn.lock|bun.lock|*/bun.lock|bun.lockb|*/bun.lockb|enve.lock|*/enve.lock|enve.cue|*/enve.cue)
+                package.json|pnpm-lock.yaml|package-lock.json|yarn.lock|bun.lock|bun.lockb|enve.lock|enve.cue)
                   node=true ;;
               esac
             fi
@@ -478,7 +478,7 @@ jobs:
           .enact/ci.cue
     - name: Checkout Repository (sparse)
       id: sparse_checkout
-      if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' && steps.warm_select.outputs.any == 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure') && steps.warm_select.outputs.any == 'true' }}
       run: |
         set -euo pipefail
         url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
@@ -788,18 +788,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="462ce7d36ff7e4598396f096b0802e113b6e6585365fb5331d0fa24147f530cc"
+            S_enact="87c2010f43d23570ab892430a651780db0e302ae60aadbcd08486ec92bb25ad7"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="c06f0ac84de4d54ef59251563663fdc32c0e1bacdea6181c616b960f4a9a3f73"
+            S_enact="105048aa04974ad1ba4e488e424a6305ea3be74c7cf2e5e60612f97dfd64cac0"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="97b1d220170dcb06d4155149a125ed4dcd36894f57b4e39985d723fe61a14579"
+            S_loader="27625b0d1faa7506c6e37b8990066e4864d6ae73ba75e04eaed0740a25fdceea"
             ;;
         esac
-        tag="enact-bin-c86459bf8d491eb4"
+        tag="enact-bin-60518e9ea31791a5"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -896,6 +896,7 @@ jobs:
           node_l1_cache .enact/state/pnpm-cache
           node_l1_cache node_modules/.cache
         ENACT_CACHE_HITS: node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
+        ENACT_CACHE_OUTCOMES_FILE: ${{ runner.temp }}/enact-cache-outcomes.jsonl
     - name: Pull Dependencies via enve
       if: ${{ steps.warm_select.outputs.node == 'true' && steps.node_l1_cache.outputs.cache-hit != 'true' }}
       run: enact ci deps pull --remote signed
