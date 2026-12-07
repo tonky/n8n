@@ -363,8 +363,9 @@ pipeline: schema.#Pipeline & {
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 				}
 				typecheck: {
-					resources: {cpus: 2.0, memory_mb: 7168}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+					worker:    "github"
+					resources: {cpus: 2.0, memory_mb: 10240}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=10240"}]
 				}
 				test: tasks: [{name: "Run Tests", command: _vitest, timeout: _wholeSuiteTimeout}]
 			}
