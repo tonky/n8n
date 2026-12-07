@@ -693,6 +693,8 @@ pipeline: schema.#Pipeline & {
 				// recording shard traces at most 2 workers (helpers/vitest-runner.sh).
 				migrate: {
 					needs: ["build"]
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 9 GiB recording shards never queue behind frontend:test on ibp8 (l7 caps at 8 GiB, mac1 is ARM64).
+					worker:           "github"
 					recorder:         "own_linux"
 					recorded_by:      ["enact-node", "n8n-services"]
 					shards:           4
@@ -718,6 +720,8 @@ pipeline: schema.#Pipeline & {
 				// Its one script runs up to four nonempty partitions; a reached command runs all tests.
 				migrate_sqlite: {
 					needs: ["build"]
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 12 GiB c4m12g never bottlenecks on ibp8.
+					worker: "github"
 					services: false
 					shards: 1
 					resources: {cpus: 4.0, memory_mb: 10240}
@@ -896,6 +900,8 @@ pipeline: schema.#Pipeline & {
 				}
 				dev_server_smoke: {
 					name:             "Dev-Server Boot Smoke"
+					// Pin to free GitHub-hosted x86_64 (4c/16G) so 12 GiB c4m12g recording never bottlenecks on ibp8.
+					worker:           "github"
 					services:         false
 					needs:            ["build", "@n8n/db:build"]
 					recorder:         "trace"
