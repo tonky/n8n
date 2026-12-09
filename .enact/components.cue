@@ -241,7 +241,7 @@ pipeline: schema.#Pipeline & {
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
-				"enve.cue", "enve.lock", "ENACT.md", ".enact/**", "cue.mod", "bin/**", ".github/CODEOWNERS", ".github/workflows/**",
+				"enve.cue", "enve.lock", "ENACT.md", ".enact/*.cue", ".enact/environments/shared/**", "cue.mod", "bin/**", ".github/CODEOWNERS", ".github/workflows/**",
 				".githooks/**", ".gitignore", ".gitattributes", ".editorconfig",
 			]
 			depends_on:      []
@@ -254,6 +254,7 @@ pipeline: schema.#Pipeline & {
 			depends_on: ["root"]
 			workspace_scope: include_dependencies: true
 			watch_paths: [
+				".enact/environments/checks/**",
 				"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "turbo.json",
 				"tsconfig.json", "tsconfig.configs.json", "biome.jsonc", "vitest.workspace.ts",
 				".prettierrc.js", ".prettierignore", "lefthook.yml", "knip.ts",
@@ -625,7 +626,7 @@ pipeline: schema.#Pipeline & {
 				{protocol: schema.#Protocol.Redis, target: "redis", title: "Queue mode job coordination & cache"},
 				{protocol: schema.#Protocol.Tcp, target: "@n8n/task-runner-python", title: "Dispatches Python code node tasks"},
 			]
-			watch_paths: [P.dir + "/**", "helpers/n8n-template-db.cjs"]
+			watch_paths: [P.dir + "/**", "helpers/n8n-template-db.cjs", ".enact/environments/browser/**"]
 			workspace_scope: include: [P.dir, "packages/@n8n/task-runner-python"]
 			services:         Services
 			service:          n8n.services.cli
@@ -762,7 +763,7 @@ pipeline: schema.#Pipeline & {
 			kind:        "verification"
 			domain:      "verification"
 			watch_paths: [
-				P.dir + "/**", "helpers/playwright-runner.sh", "helpers/playwright.enact.config.ts",
+				P.dir + "/**", ".enact/environments/browser/**", "helpers/playwright-runner.sh", "helpers/playwright.enact.config.ts",
 				"helpers/editor-chunks.mjs", "helpers/pw-spec-env.mjs", "helpers/n8n-ready.mjs",
 				"helpers/native-proxy.mjs", "helpers/pw-capability.mjs",
 				for r in P.reads {r},

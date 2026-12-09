@@ -467,6 +467,7 @@ jobs:
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           helpers/n8n-template-db.cjs
+          .enact/environments/browser
           packages/node-dev
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
@@ -771,6 +772,7 @@ jobs:
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           helpers/n8n-template-db.cjs
+          .enact/environments/browser
           packages/node-dev
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
@@ -788,18 +790,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="c79b715e9838c8eeb3ecd8a68a5de7246e253318bf3a871f36380c922726444e"
+            S_enact="08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
             S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
             ;;
           *)
             P=linux-x86_64
-            S_enact="50e4360863d6548d0f94464e824aa2bd143ed498a95e24234be57dbd0423c294"
+            S_enact="eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="cf82d82fe060428026635adafdc72a1c1047b11028ed61106976c262da75e837"
+            S_loader="6a54e1dd5bfeeb7893ca5bc5189e72a8401e72ad1130002a6f2719b2eee30ca2"
             ;;
         esac
-        tag="enact-bin-4c915a3550cbe9ee"
+        tag="enact-bin-f58e3f0fba0206b4"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
