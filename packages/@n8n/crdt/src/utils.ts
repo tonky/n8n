@@ -143,6 +143,7 @@ export function setNestedValue(
 		}
 	}
 
+	// canary
 	// Set the final value (deep-seed if it's an object/array)
 	const finalKey = path[path.length - 1];
 	current.set(finalKey, seedValueDeep(doc, value));
