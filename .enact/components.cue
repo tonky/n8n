@@ -343,7 +343,7 @@ pipeline: schema.#Pipeline & {
 			}
 		}
 
-		for n in ["cli", "nodes-base", "@n8n/n8n-nodes-langchain"] {
+		for n in ["cli", "@n8n/n8n-nodes-langchain"] {
 			(n): jobs: lint: {
 				resources: {cpus: 2.0, memory_mb: 4608}
 				tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
@@ -441,16 +441,20 @@ pipeline: schema.#Pipeline & {
 		"nodes-base": {
 			let P = _packages["nodes-base"]
 			resources:        {cpus: 2.0, memory_mb: 6144}
-			record_resources: {cpus: 4.0, memory_mb: 8192}
+			record_resources: {cpus: 4.0, memory_mb: 6144}
 			let Services = {kafka: n8n.services.kafka, mysql: n8n.services.mysql}
 			// Its services are the integration job's: the unit suite starts none.
 			services: Services
 			jobs: {
+				lint: {
+					resources: {cpus: 2.0, memory_mb: 3584}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+				}
 				test: {
 					environment_file: "enve.cue"
 					services:         false
 					pr_pass_reuse:    true
-					resources: {cpus: 2.0, memory_mb: 8192}
+					resources: {cpus: 2.0, memory_mb: 6144}
 				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
 				// them by hand, test:integration:skip). Kafka's and MySQL's reach enve's broker and
