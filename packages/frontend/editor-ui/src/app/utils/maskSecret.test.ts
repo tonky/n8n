@@ -1,5 +1,6 @@
 import { maskSecret, maskSecretParts } from './maskSecret';
 
+// sweep7-frontend-canary
 describe('maskSecret', () => {
 	it('keeps the first and the last four characters by default', () => {
 		expect(maskSecret('abcd1234567890wxyz')).toBe('abcd••••••••wxyz');
