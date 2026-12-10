@@ -1,6 +1,7 @@
 import { INSTANCE_OWNER_CREDENTIALS } from '../../../config/test-users';
 import { test, expect } from '../../../fixtures/base';
 
+// Gate 159 slim playwright leaf canary
 test.describe(
 	'Sign In',
 	{
