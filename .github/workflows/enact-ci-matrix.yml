@@ -646,7 +646,7 @@ jobs:
             S_loader="81adeee62c161347ab181e49f084ad60104186589995cfd2d6e01df3e892cf18"
             ;;
         esac
-        tag="enact-bin-6130c1d057125b05-cb-9c566929b171"
+        tag="enact-bin-592e70b24f841d57-cb-9c566929b171"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"

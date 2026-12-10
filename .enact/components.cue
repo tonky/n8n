@@ -68,7 +68,7 @@ pipeline: schema.#Pipeline & {
 			".github/poutine-rules/**", ".github/scripts/**", ".github/test-metrics/e2e-impact-map.json", ".github/upstream-workflows/**",
 			".npmignore", ".opencode", ".poutine.yml", ".vscode/**", "OWNERS", "assets/**",
 			"codecov.yml", "cubic.yaml", "docker/**", "docs/backend/**", "packages/extensions/.gitkeep",
-			"security/**", "scripts/cloud-session*.mjs",
+			"security/**", "scripts/cloud-session*.mjs", "scripts/lint-parity/[!v]*",
 		]
 		include: [
 			"enve.cue", "enve.lock", ".enact", "cue.mod", "bin", "helpers", "patches", "scripts",
@@ -262,7 +262,7 @@ pipeline: schema.#Pipeline & {
 				".boundaries-baseline.json", ".code-health-baseline.json", "agent-harness.lock.json",
 				"patches/**", "scripts/[!c]*", "scripts/check-*.mjs", "scripts/ci-*.mjs", "scripts/codespace-*.mjs",
 				"scripts/backend-module/**", "scripts/codespace-preview/**", "scripts/dev-metrics/**",
-				"scripts/instance-seeding/**", "scripts/licenses/**", "scripts/lint-parity/**",
+				"scripts/instance-seeding/**", "scripts/licenses/**", "scripts/lint-parity/verify-raw-enum-bridge.mjs",
 				"scripts/mutation-health/**", "scripts/schema-telemetry/**", "scripts/telemetry/**",
 				"helpers/vitest-runner.sh", "helpers/lint-runner.sh", "helpers/typecheck-runner.sh",
 				"helpers/repair-node-modules.sh", "helpers/pnpm-store.sh",
