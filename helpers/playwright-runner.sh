@@ -18,7 +18,7 @@ unset DB_POSTGRESDB_HOST DB_POSTGRESDB_PORT DB_POSTGRESDB_DATABASE DB_POSTGRESDB
 # Find repo root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ENACT_BROWSER_LOCK="$REPO_ROOT/.enact/environments/browser/enve.lock"
+ENACT_BROWSER_LOCK="$REPO_ROOT/.enact/environments/playwright/enve.lock"
 VITEST_BIN="$REPO_ROOT/packages/cli/node_modules/.bin/vitest"
 
 if [ "${1:-}" = "--ensure-browsers" ]; then

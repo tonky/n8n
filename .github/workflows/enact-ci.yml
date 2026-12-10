@@ -206,6 +206,8 @@ jobs:
       built__n8n_db__build_cli__build_playwright__build: ${{ steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build }}
       control_pr_head_sha: ${{ steps.control_restore.outputs.head_sha }}
       empty_plan: ${{ steps.diff.outputs.empty_plan }}
+      expected_publish_outputs: ${{ steps.diff.outputs.expected_publish_outputs }}
+      expected_reach_suites: ${{ steps.diff.outputs.expected_reach_suites }}
       gate_expected: ${{ steps.diff.outputs.gate_expected }}
       gate_packed_members: ${{ steps.diff.outputs.gate_packed_members }}
       history_input_artifact: ${{ steps.history_restore.outputs.artifact }}
@@ -631,18 +633,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e"
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="a57d5f6eabbde56742c8afeae2798bdb8ce1abc8eb29e4e062c979c9ac965f08"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
             ;;
           *)
             P=linux-x86_64
-            S_enact="68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb"
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="a51e59a5aa9a7912ef640ccadc56423378c38aa0438d33bb6aa618804ef2f47d"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
             ;;
         esac
-        tag="enact-bin-d5c36e963abe5a25-cb-e21ae1a1dc65"
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1056,6 +1058,37 @@ jobs:
           echo "gate_expected=$GATE_EXPECTED"
           echo "gate_packed_members=$GATE_PACKED_MEMBERS"
         } >> "$GITHUB_OUTPUT"
+        EXPECTED_PUBLISH_OUTPUTS='[]'
+        EXPECTED_REACH_SUITES='[]'
+        matrix_for_publish="${MATRIX:-}"
+        [ -n "$matrix_for_publish" ] || matrix_for_publish='{"include":[]}'
+        EXPECTED_REACH_SUITES=$(printf '%s' "$matrix_for_publish" | jq -c '[(.include // [])[] | select((.record // false) == true and (.output_key // "") == "" and (.component // "") != "" and (.job // "") != "") | "\(.component):\(.job)"] | unique')
+        if [ -f "$GITHUB_OUTPUT" ]; then
+          role_val=$(awk -F= -v k="builds__n8n_db__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
+          [ -n "$role_val" ] || role_val='{"include":[]}'
+          role_outputs=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.output_key // "") != "" and (.output_slug // "") != "") | {cache_key: ("enact-outputs-" + .output_slug + "-" + (.output_platform // "Linux-X64") + "-" + .output_key), producer_scope: (.task_id // "__MISSING_TASK_ID__"), platform: (.output_platform // "Linux-X64")}]')
+          EXPECTED_PUBLISH_OUTPUTS=$(printf '%s' "$EXPECTED_PUBLISH_OUTPUTS" | jq -c --argjson items "$role_outputs" '. + $items | unique')
+          role_val=$(awk -F= -v k="builds_cli__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
+          [ -n "$role_val" ] || role_val='{"include":[]}'
+          role_outputs=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.output_key // "") != "" and (.output_slug // "") != "") | {cache_key: ("enact-outputs-" + .output_slug + "-" + (.output_platform // "Linux-X64") + "-" + .output_key), producer_scope: (.task_id // "__MISSING_TASK_ID__"), platform: (.output_platform // "Linux-X64")}]')
+          EXPECTED_PUBLISH_OUTPUTS=$(printf '%s' "$EXPECTED_PUBLISH_OUTPUTS" | jq -c --argjson items "$role_outputs" '. + $items | unique')
+          role_val=$(awk -F= -v k="builds_playwright__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
+          [ -n "$role_val" ] || role_val='{"include":[]}'
+          role_outputs=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.output_key // "") != "" and (.output_slug // "") != "") | {cache_key: ("enact-outputs-" + .output_slug + "-" + (.output_platform // "Linux-X64") + "-" + .output_key), producer_scope: (.task_id // "__MISSING_TASK_ID__"), platform: (.output_platform // "Linux-X64")}]')
+          EXPECTED_PUBLISH_OUTPUTS=$(printf '%s' "$EXPECTED_PUBLISH_OUTPUTS" | jq -c --argjson items "$role_outputs" '. + $items | unique')
+          role_val=$(awk -F= -v k="built__n8n_db__build_cli__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
+          [ -n "$role_val" ] || role_val='{"include":[]}'
+          role_suites=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.record // false) == true and (.component // "") != "" and (.job // "") != "") | "\(.component):\(.job)"]')
+          EXPECTED_REACH_SUITES=$(printf '%s' "$EXPECTED_REACH_SUITES" | jq -c --argjson items "$role_suites" '. + $items | unique')
+          role_val=$(awk -F= -v k="built__n8n_db__build_cli__build_playwright__build" '$1 == k { val = substr($0, length(k) + 2) } END { print val }' "$GITHUB_OUTPUT")
+          [ -n "$role_val" ] || role_val='{"include":[]}'
+          role_suites=$(printf '%s' "$role_val" | jq -c '[(.include // [])[] | select((.record // false) == true and (.component // "") != "" and (.job // "") != "") | "\(.component):\(.job)"]')
+          EXPECTED_REACH_SUITES=$(printf '%s' "$EXPECTED_REACH_SUITES" | jq -c --argjson items "$role_suites" '. + $items | unique')
+        fi
+        {
+          echo "expected_publish_outputs=$EXPECTED_PUBLISH_OUTPUTS"
+          echo "expected_reach_suites=$EXPECTED_REACH_SUITES"
+        } >> "$GITHUB_OUTPUT"
         if [ -f "$RUNNER_TEMP/enact-shard-manifest/manifest.json" ]; then
           echo "shard_manifest_ready=true" >> "$GITHUB_OUTPUT"
         else
@@ -1072,6 +1105,7 @@ jobs:
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
         ENACT_BASE_REF: ${{ inputs.base_ref || github.base_ref || github.event.pull_request.base.ref }}
         ENACT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        ENACT_CACHE_WRITE: read_only
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         ENACT_DETECT_OTHER_OUTPUTS: ${{ format('{{"history_input_artifact":{0}}}', toJSON(steps.history_restore.outputs.artifact)) }}
@@ -1212,18 +1246,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e"
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="a57d5f6eabbde56742c8afeae2798bdb8ce1abc8eb29e4e062c979c9ac965f08"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
             ;;
           *)
             P=linux-x86_64
-            S_enact="68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb"
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="a51e59a5aa9a7912ef640ccadc56423378c38aa0438d33bb6aa618804ef2f47d"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
             ;;
         esac
-        tag="enact-bin-d5c36e963abe5a25-cb-e21ae1a1dc65"
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1613,7 +1647,7 @@ jobs:
         fi
         echo "enact-gate: all required stages passed"
       env:
-        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e\",\"x86_64-linux\":\"sha256:68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb\"}"
+        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22\",\"x86_64-linux\":\"sha256:0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9\"}"
         ENACT_GATE_DETECT_RESULT: ${{ needs.detect.result }}
         ENACT_GATE_EMPTY_PLAN: ${{ needs.detect.outputs.empty_plan }}
         ENACT_GATE_EXPECTED: ${{ needs.detect.outputs.gate_expected }}
@@ -2343,18 +2377,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e"
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="a57d5f6eabbde56742c8afeae2798bdb8ce1abc8eb29e4e062c979c9ac965f08"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
             ;;
           *)
             P=linux-x86_64
-            S_enact="68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb"
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="a51e59a5aa9a7912ef640ccadc56423378c38aa0438d33bb6aa618804ef2f47d"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
             ;;
         esac
-        tag="enact-bin-d5c36e963abe5a25-cb-e21ae1a1dc65"
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2470,6 +2504,7 @@ jobs:
         ENACT_BASE_REF: ${{ inputs.base_ref || github.base_ref || github.event.pull_request.base.ref }}
         ENACT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         ENACT_CACHE_OUTCOMES_FILE: ${{ runner.temp }}/enact-cache-outcomes.jsonl
+        ENACT_CACHE_WRITE: read_only
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         ENACT_DETECT_STAGE_CAP_SRC: ${{ needs.detect.outputs.stage_work != '' && fromJson(needs.detect.outputs.stage_work)['preflight'].cap_src || '' }}
@@ -2549,6 +2584,7 @@ jobs:
         AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
+        ENACT_CACHE_WRITE: read_only
         ENACT_ENVIRONMENT_DIRS: ${{ needs.detect.outputs.stage_work != '' && fromJson(needs.detect.outputs.stage_work)['preflight'].environment_dirs != null && toJson(fromJson(needs.detect.outputs.stage_work)['preflight'].environment_dirs) || '[]' }}
         ENACT_ENVIRONMENT_FILES: ${{ needs.detect.outputs.stage_work != '' && fromJson(needs.detect.outputs.stage_work)['preflight'].environment_files != null && toJson(fromJson(needs.detect.outputs.stage_work)['preflight'].environment_files) || '[".enact/environments/checks/enve.cue"]' }}
         ENACT_JOB_SERVICES: ""
@@ -2684,8 +2720,491 @@ jobs:
           .enact/state/summary.html
           .enact/state/runs/*/services/*.log
         retention-days: "1"
+  publish:
+    name: Publish Reach & Outputs
+    permissions:
+      actions: read
+      contents: read
+    needs:
+    - detect
+    - enact-gate
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.enact-gate.result == 'success' }}
+    environment: enact-publisher
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+    - name: Probe Runner Caches
+      id: runner_caches
+      run: |
+        set -euo pipefail
+        host="${ENACT_HOST_CACHE:-}"
+        if [ -n "$host" ] && ! { [ -d "$host/repo" ] && [ -w "$host/repo" ]; }; then
+            echo "::warning::ENACT_HOST_CACHE=$host has no writable repo/ directory; using GitHub's cache"
+            host=""
+        fi
+        if [ -n "$host" ]; then
+            mkdir -p "$host/repo/git" "$host/repo/outputs"
+            echo "ENACT_GIT_MIRROR=$host/repo/git/${GITHUB_REPOSITORY##*/}.git" >> "$GITHUB_ENV"
+            echo "ENACT_OUTPUTS_CACHE=$host/repo/outputs" >> "$GITHUB_ENV"
+        fi
+        echo "ENACT_HOST_CACHE=$host" >> "$GITHUB_ENV"
+        printf 'host=%s\n' "$host" >> "$GITHUB_OUTPUT"
+        printf 'Host cache: %s\n' "${host:-none}"
+    - name: Checkout Pinned Binary Bootstrap Inputs from the Host Mirror
+      id: host_checkout
+      if: ${{ steps.runner_caches.outputs.host != '' }}
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        mirror="$ENACT_GIT_MIRROR"
+        target_sha="$GITHUB_SHA"
+        scored_control=0
+        if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${ENACT_CONTROL_PIN_REQUIRED:-}" = "true" ]; then
+            scored_control=1
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            if [ "$scored_control" -ne 1 ]; then
+                echo "::error::control_checkout_sha override is refused outside scored-control workflow_dispatch (control_pin_required=true)" >&2
+                exit 1
+            fi
+            case "$ENACT_CONTROL_CHECKOUT_SHA" in
+                *[!0-9a-fA-F]*)
+                    echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                    exit 1
+                    ;;
+            esac
+            if [ "${#ENACT_CONTROL_CHECKOUT_SHA}" -ne 40 ]; then
+                echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                exit 1
+            fi
+            target_sha="$ENACT_CONTROL_CHECKOUT_SHA"
+        elif [ "$scored_control" -eq 1 ]; then
+            echo "::error::scored-control dispatch requires non-empty control_checkout_sha" >&2
+            exit 1
+        fi
+        export GIT_CONFIG_COUNT=2
+        export GIT_CONFIG_KEY_0=safe.directory
+        export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+        export GIT_CONFIG_KEY_1=safe.directory
+        export GIT_CONFIG_VALUE_1="$mirror"
+        is_sha1_hex() {
+            [ "${#1}" -eq 40 ] || return 1
+            case "$1" in
+                *[!0-9a-fA-F]*) return 1 ;;
+            esac
+        }
+        header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$ENACT_GIT_TOKEN" | base64 | tr -d '\n')"
+        base_ref="${GITHUB_BASE_REF:-${ENACT_BASE_REF:-}}"
+        pr_base_sha="${ENACT_PR_BASE_SHA:-}"
+        if [ -z "$pr_base_sha" ] && is_sha1_hex "$base_ref"; then
+            pr_base_sha="$base_ref"
+        fi
+        depth="${ENACT_HOST_FETCH_DEPTH:-50}"
+        fetch_args=(--no-tags)
+        if [ "$depth" != "0" ]; then
+            fetch_args+=("--depth=$depth")
+        fi
+        refs=()
+        case "${GITHUB_REF:-}" in
+            refs/heads/*|refs/pull/*|refs/tags/*) refs+=("+$GITHUB_REF:$GITHUB_REF") ;;
+        esac
+        if [ -n "$base_ref" ] && ! is_sha1_hex "$base_ref" && [ "refs/heads/$base_ref" != "${GITHUB_REF:-}" ]; then
+            refs+=("+refs/heads/$base_ref:refs/heads/$base_ref")
+        fi
+        (
+            flock 9
+            if [ ! -f "$mirror/HEAD" ]; then
+                git init -q --bare "$mirror"
+                git -C "$mirror" config uploadpack.allowAnySHA1InWant true
+                git -C "$mirror" config gc.auto 0
+            fi
+            ref_current=""
+            case "${GITHUB_REF:-}" in
+                refs/heads/*|refs/pull/*|refs/tags/*) ref_current=$(git -C "$mirror" rev-parse --verify -q "$GITHUB_REF^{commit}" 2>/dev/null || true) ;;
+                *) ref_current="$target_sha" ;;
+            esac
+            base_missing=0
+            if [ -n "$base_ref" ] && ! is_sha1_hex "$base_ref" && ! git -C "$mirror" rev-parse --verify -q "refs/heads/$base_ref^{commit}" >/dev/null 2>&1; then
+                base_missing=1
+            fi
+            if [ -z "$(find "$mirror/HEAD" -mmin -1 2>/dev/null || true)" ] || [ "$ref_current" != "$target_sha" ] || [ "$base_missing" = 1 ] || ! git -C "$mirror" cat-file -e "$target_sha^{commit}" 2>/dev/null; then
+                if [ "${#refs[@]}" -gt 0 ]; then
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "${refs[@]}" \
+                        || git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                else
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                fi
+                if ! git -C "$mirror" cat-file -e "$target_sha^{commit}" 2>/dev/null; then
+                    git -C "$mirror" -c "http.extraheader=$header" fetch -q "${fetch_args[@]}" "$url" "$target_sha"
+                fi
+            fi
+            if is_sha1_hex "$pr_base_sha" && ! git -C "$mirror" cat-file -e "$pr_base_sha^{commit}" 2>/dev/null; then
+                git -C "$mirror" -c "http.extraheader=$header" fetch -q --no-tags --depth=1 "$url" "$pr_base_sha" 2>/dev/null || true
+            fi
+            touch "$mirror" "$mirror/HEAD" 2>/dev/null || true
+        ) 9>"$mirror.lock"
+        cd "$GITHUB_WORKSPACE"
+        trap 'rm -rf "$GITHUB_WORKSPACE/.git"' ERR
+        find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+        git init -q .
+        echo "$mirror/objects" > .git/objects/info/alternates
+        [ ! -f "$mirror/shallow" ] || cp "$mirror/shallow" .git/shallow
+        git remote add origin "$url"
+        git config --local "http.$GITHUB_SERVER_URL/.extraheader" "$header"
+        git config --local gc.auto 0
+        mirror_branches=()
+        case "${GITHUB_REF:-}" in
+            refs/heads/*) mirror_branches+=("${GITHUB_REF#refs/heads/}") ;;
+        esac
+        if [ -n "$base_ref" ] && ! is_sha1_hex "$base_ref" && [ "refs/heads/$base_ref" != "${GITHUB_REF:-}" ]; then
+            mirror_branches+=("$base_ref")
+        fi
+        if [ "${#mirror_branches[@]}" -gt 0 ]; then
+            for ref_branch in "${mirror_branches[@]}"; do
+                ref_sha=$(git -C "$mirror" rev-parse --verify -q "refs/heads/$ref_branch^{commit}" 2>/dev/null || true)
+                if [ -n "$ref_sha" ]; then
+                    git update-ref "refs/remotes/origin/$ref_branch" "$ref_sha"
+                fi
+            done
+        fi
+        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
+            raw_cone=()
+            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
+                [ -n "$_cone_src" ] || continue
+                while IFS= read -r entry; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && raw_cone+=("$entry")
+                done <<<"$_cone_src"
+            done
+            cone=()
+            to_check=()
+            if [ "${#raw_cone[@]}" -gt 0 ]; then
+                for entry in "${raw_cone[@]}"; do
+                    case "$entry" in
+                        */.enact-direct-files)
+                            cone+=("$entry")
+                            ;;
+                        *)
+                            to_check+=("$entry")
+                            ;;
+                    esac
+                done
+            fi
+            if [ "${#to_check[@]}" -gt 0 ]; then
+                idx=0
+                while IFS= read -r kind; do
+                    entry="${to_check[$idx]}"
+                    idx=$((idx + 1))
+                    if [ "$kind" = "blob" ]; then
+                        case "$entry" in
+                            */*) cone+=("${entry%/*}/.enact-direct-files") ;;
+                        esac
+                    else
+                        cone+=("$entry")
+                    fi
+                done < <(
+                    for entry in "${to_check[@]}"; do
+                        printf '%s:%s\n' "${target_sha:-$GITHUB_SHA}" "$entry"
+                    done | git cat-file --batch-check='%(objecttype)'
+                )
+            fi
+            if [ "${#cone[@]}" -gt 0 ]; then
+                git sparse-checkout set --cone "${cone[@]}"
+            fi
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            git checkout -q --force --detach "$target_sha"
+        else
+            case "${GITHUB_REF:-}" in
+                refs/heads/*) git checkout -q --force -B "${GITHUB_REF#refs/heads/}" "$target_sha" ;;
+                *) git checkout -q --force --detach "$target_sha" ;;
+            esac
+        fi
+        checked_commit=$(git rev-parse HEAD)
+        checked_tree=$(git rev-parse "HEAD^{tree}")
+        if [ "$checked_commit" != "$target_sha" ]; then
+            echo "::error::host checkout commit mismatch: expected $target_sha, got $checked_commit" >&2
+            exit 1
+        fi
+        echo "Checked out $checked_commit (tree $checked_tree) through the host mirror"
+      env:
+        ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        ENACT_SPARSE_CONE: .enact/ci.cue
+    - name: Checkout Pinned Binary Bootstrap Inputs
+      id: sparse_checkout
+      if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
+      run: |
+        set -euo pipefail
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        target_sha="$GITHUB_SHA"
+        scored_control=0
+        if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${ENACT_CONTROL_PIN_REQUIRED:-}" = "true" ]; then
+            scored_control=1
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            if [ "$scored_control" -ne 1 ]; then
+                echo "::error::control_checkout_sha override is refused outside scored-control workflow_dispatch (control_pin_required=true)" >&2
+                exit 1
+            fi
+            case "$ENACT_CONTROL_CHECKOUT_SHA" in
+                *[!0-9a-fA-F]*)
+                    echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                    exit 1
+                    ;;
+            esac
+            if [ "${#ENACT_CONTROL_CHECKOUT_SHA}" -ne 40 ]; then
+                echo "::error::ENACT_CONTROL_CHECKOUT_SHA must be 40-char hex, got '$ENACT_CONTROL_CHECKOUT_SHA'" >&2
+                exit 1
+            fi
+            target_sha="$ENACT_CONTROL_CHECKOUT_SHA"
+        elif [ "$scored_control" -eq 1 ]; then
+            echo "::error::scored-control dispatch requires non-empty control_checkout_sha" >&2
+            exit 1
+        fi
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0=safe.directory
+        export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+        is_sha1_hex() {
+            [ "${#1}" -eq 40 ] || return 1
+            case "$1" in
+                *[!0-9a-fA-F]*) return 1 ;;
+            esac
+        }
+        header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$ENACT_GIT_TOKEN" | base64 | tr -d '\n')"
+        base_ref="${GITHUB_BASE_REF:-${ENACT_BASE_REF:-}}"
+        pr_base_sha="${ENACT_PR_BASE_SHA:-}"
+        if [ -z "$pr_base_sha" ] && is_sha1_hex "$base_ref"; then
+            pr_base_sha="$base_ref"
+        fi
+        cd "$GITHUB_WORKSPACE"
+        # shellcheck disable=SC2015
+        find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+        git init -q .
+        git remote add origin "$url"
+        git config --local "http.$GITHUB_SERVER_URL/.extraheader" "$header"
+        git config --local protocol.version 2
+        git config --local fetch.parallel 0
+        git config --local checkout.workers 0
+        git config --local index.threads 0
+        git config --local advice.detachedHead false
+        git config --local gc.auto 0
+        cone=()
+        if [ -n "${ENACT_SPARSE_CONE:-}" ]; then
+            for _cone_src in "$ENACT_SPARSE_CONE" "${ENACT_SPARSE_CONE_EXTRA:-}"; do
+                [ -n "$_cone_src" ] || continue
+                while IFS= read -r entry; do
+                    entry="${entry#"${entry%%[![:space:]]*}"}"
+                    entry="${entry%"${entry##*[![:space:]]}"}"
+                    [ -n "$entry" ] && cone+=("$entry")
+                done <<<"$_cone_src"
+            done
+        fi
+        depth="${ENACT_FETCH_DEPTH:-1}"
+        fetch_args=(--no-tags --no-recurse-submodules)
+        if [ "$depth" != "0" ]; then
+            fetch_args+=("--depth=$depth")
+        fi
+        narrow_cone=0
+        if [ "${#cone[@]}" -gt 0 ] && [ "${#cone[@]}" -le 8 ]; then
+            narrow_cone=1
+            for entry in "${cone[@]}"; do
+                case "$entry" in
+                    . | ./ | .. | ../*)
+                        narrow_cone=0
+                        break
+                        ;;
+                    .* | cue.mod | cue.mod/* | bin | bin/* | */*)
+                        ;;
+                    *)
+                        narrow_cone=0
+                        break
+                        ;;
+                esac
+            done
+        fi
+        if [ "$narrow_cone" = 1 ]; then
+            fetch_args+=(--filter=blob:none)
+        fi
+        fetched=0
+        if is_sha1_hex "$pr_base_sha" && [ "$pr_base_sha" != "$target_sha" ]; then
+            if git fetch -q "${fetch_args[@]}" origin "$target_sha" "$pr_base_sha" 2>/dev/null; then
+                fetched=1
+            fi
+        fi
+        if [ "$fetched" -ne 1 ]; then
+            if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+                git fetch -q "${fetch_args[@]}" origin "$target_sha"
+            else
+                git fetch -q "${fetch_args[@]}" origin "$target_sha" 2>/dev/null \
+                    || git fetch -q "${fetch_args[@]}" origin "$GITHUB_REF"
+            fi
+        fi
+        if [ "${#cone[@]}" -gt 0 ]; then
+            normalized=()
+            for entry in "${cone[@]}"; do
+                case "$entry" in
+                    */.enact-direct-files)
+                        normalized+=("$entry")
+                        ;;
+                    *)
+                        kind=$(git cat-file -t "$target_sha:$entry" 2>/dev/null || true)
+                        if [ "$kind" = "blob" ]; then
+                            case "$entry" in
+                                */*) normalized+=("${entry%/*}/.enact-direct-files") ;;
+                            esac
+                        else
+                            normalized+=("$entry")
+                        fi
+                        ;;
+                esac
+            done
+            if [ "${#normalized[@]}" -gt 0 ]; then
+                git sparse-checkout set --cone "${normalized[@]}"
+            fi
+        fi
+        if [ -n "${ENACT_CONTROL_CHECKOUT_SHA:-}" ]; then
+            git checkout -q --force --detach "$target_sha"
+        else
+            case "$GITHUB_REF" in
+                refs/heads/*) git checkout -q --force -B "${GITHUB_REF#refs/heads/}" "$target_sha" ;;
+                *) git checkout -q --force --detach "$target_sha" ;;
+            esac
+        fi
+        checked_commit=$(git rev-parse HEAD)
+        checked_tree=$(git rev-parse "HEAD^{tree}")
+        if [ "$checked_commit" != "$target_sha" ]; then
+            echo "::error::shallow sparse checkout commit mismatch: expected $target_sha, got $checked_commit" >&2
+            exit 1
+        fi
+        echo "Checked out $checked_commit (tree $checked_tree) (shallow sparse)"
+      env:
+        ENACT_FETCH_DEPTH: "1"
+        ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        ENACT_SPARSE_CONE: .enact/ci.cue
+    - name: Fetch enact & enve
+      timeout-minutes: 5
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          aarch64|arm64)
+            P=linux-aarch64
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
+            S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
+            ;;
+          *)
+            P=linux-x86_64
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
+            S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
+            ;;
+        esac
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
+        base="https://github.com/tonky/n8n/releases/download/$tag"
+        dest="${ENACT_BINARIES_DIR:?}/$P"
+        mkdir -p "$dest"
+        bins=(enact enve enact-ebpf-loader)
+        verify_bins() {
+          local d="$1" s="${2:-}"
+          printf '%s  %s
+        %s  %s
+        %s  %s
+        ' "$S_enact" "$d/enact$s" "$S_enve" "$d/enve$s" "$S_loader" "$d/enact-ebpf-loader$s" | sha256sum -c --quiet -
+        }
+        dl() { for b in "${bins[@]}"; do curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/$b-$P" -o "$1/$b$2"; done; }
+        if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+          cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+          mkdir -p "$cdir"
+          (
+            flock -x 9
+            trap 'rm -f "$cdir"/*.tmp.$$' EXIT
+            if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+              rm -f "$cdir/.complete"
+              dl "$cdir" ".tmp.$$"
+              verify_bins "$cdir" ".tmp.$$"
+              for b in "${bins[@]}"; do chmod +x "$cdir/$b.tmp.$$" && mv -f "$cdir/$b.tmp.$$" "$cdir/$b"; done
+              touch "$cdir/.complete"
+            fi
+            cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+          ) 9>"$cdir/.lock"
+        else
+          dl "$dest" "" && chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+        fi
+        verify_bins "$dest"
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
+    - name: Install committed enact & enve builds
+      run: |
+        P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
+        if [ -n "${ENACT_BINARIES_DIR:-}" ]; then
+          E="$ENACT_BINARIES_DIR/$P/enact"
+          [ -f "$E" ] || E="$ENACT_BINARIES_DIR/enact"
+          [ -f "$E" ] || { echo "::error title=No fetched enact for $P::expected enact in $ENACT_BINARIES_DIR/$P/enact or $ENACT_BINARIES_DIR/enact"; exit 1; }
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No fetched enact for $P::$E does not run on this $P runner"; exit 1; }
+          "$E" ci install-binaries --dir "$ENACT_BINARIES_DIR"
+        else
+          E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+          [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+          [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+          "$E" ci install-binaries
+        fi
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
+    - name: Download Staged Build Outputs
+      uses: actions/download-artifact@v8
+      with:
+        path: ${{ runner.temp }}/enact-publish-outputs
+        pattern: enact-publish-output-*
+    - name: Verify and Publish Build Outputs to R2
+      id: publish_outputs
+      run: enact ci host-outputs publish-verified
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID }}
+        AWS_REGION: auto
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY }}
+        ENACT_EXPECTED_PUBLISH_OUTPUTS: ${{ needs.detect.outputs.expected_publish_outputs || '[]' }}
+        ENACT_EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
+        ENACT_EXPECTED_SOURCE_REVISION: ${{ github.sha }}
+        ENACT_PUBLISH_ARTIFACTS_DIR: ${{ runner.temp }}/enact-publish-outputs
+        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
+    - name: Download Recorded Footprints
+      uses: actions/download-artifact@v8
+      with:
+        path: ${{ runner.temp }}/enact-footprints
+        pattern: enact-footprints-*
+    - name: Download Verified No-Delta Markers
+      uses: actions/download-artifact@v8
+      with:
+        path: ${{ runner.temp }}/enact-no-delta
+        pattern: enact-no-delta-a*-*
+    - name: Publish Reach Map to R2
+      id: publish_reach
+      if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+      run: |-
+        set -eu
+        EXPECT_ARGS=()
+        if [ "${ENACT_WARM_REACH:-}" = "true" ]; then
+          EXPECT_ARGS=(--expect-deltas)
+        fi
+        enact reach store push --pull --require-remote --expected-revision "$GITHUB_SHA" --expected-run-attempt "$GITHUB_RUN_ATTEMPT" --expected-suites-json "${ENACT_EXPECTED_REACH_SUITES:-[]}" --no-delta-dir "$RUNNER_TEMP/enact-no-delta" "${EXPECT_ARGS[@]}" --deltas "$RUNNER_TEMP/enact-footprints"
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID }}
+        AWS_REGION: auto
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY }}
+        ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ENACT_EXPECTED_REACH_SUITES: ${{ needs.detect.outputs.expected_reach_suites || '[]' }}
+        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
+        ENACT_WARM_REACH: ${{ inputs.warm_reach == 'true' }}
+        GH_TOKEN: ${{ github.token }}
   summary:
-    name: Consolidate Reach Map & Telemetry
+    name: Telemetry & Summary
     env:
       ENACT_OBSERVATIONS_ENABLED: "1"
     needs:
@@ -2703,7 +3222,7 @@ jobs:
     - Linux
     - tonky-ci
     - tonky-ci-c2m6g
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
     - name: Probe Runner Caches
       id: runner_caches
@@ -3078,18 +3597,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e"
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="a57d5f6eabbde56742c8afeae2798bdb8ce1abc8eb29e4e062c979c9ac965f08"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
             ;;
           *)
             P=linux-x86_64
-            S_enact="68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb"
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="a51e59a5aa9a7912ef640ccadc56423378c38aa0438d33bb6aa618804ef2f47d"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
             ;;
         esac
-        tag="enact-bin-d5c36e963abe5a25-cb-e21ae1a1dc65"
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -3161,12 +3680,6 @@ jobs:
     - name: Generate Consolidated Telemetry Summary
       continue-on-error: true
       run: enact runs report --dir .enact/state/telemetry
-      env:
-        AWS_ACCESS_KEY_ID: ${{ (env.ENACT_REMOTE_SAVE_EVENT == 'true') && (secrets.R2_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID) || secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
-        AWS_REGION: auto
-        AWS_SECRET_ACCESS_KEY: ${{ (env.ENACT_REMOTE_SAVE_EVENT == 'true') && (secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY) || secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
-        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
-        ENACT_UPLOAD_REPORT: ${{ env.ENACT_REMOTE_SAVE_EVENT == 'true' }}
     - name: Upload Master Workflow Dashboard
       if: ${{ always() && env.ENACT_REMOTE_SAVE_EVENT != 'true' }}
       continue-on-error: true
@@ -3212,34 +3725,6 @@ jobs:
         name: enact-history-v1-${{ github.run_attempt }}
         path: ${{ runner.temp }}/enact-history-export/snapshot.json
         retention-days: "14"
-    - name: Download Recorded Footprints
-      if: ${{ !cancelled() && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) }}
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        path: ${{ runner.temp }}/enact-footprints
-        pattern: enact-footprints-*
-    - name: Consolidate the Reach Map
-      id: consolidate_reach
-      if: ${{ !cancelled() && (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' && inputs.warm_reach == 'true' && inputs.control_pin_required != 'true' && github.ref_name == github.event.repository.default_branch) }}
-      run: |-
-        cd "${GITHUB_WORKSPACE}"
-        if [ -n "$(find "$RUNNER_TEMP/enact-footprints" -name '*.bin' -print -quit 2>/dev/null)" ] || [ "$GITHUB_EVENT_NAME" = push ]; then
-          enact reach store push --pull --deltas "$RUNNER_TEMP/enact-footprints"
-          echo "consolidated=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "🗺️  Reach store: no deltas to consolidate"
-        fi
-      env:
-        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID }}
-        AWS_REGION: auto
-        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY }}
-        ENACT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
-        ENACT_SAME_REPO_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-        GITHUB_BASE_REF: ${{ github.base_ref }}
-        GITHUB_HEAD_REF: ${{ github.head_ref }}
-        GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   test:
     permissions:
       actions: read
@@ -3705,6 +4190,7 @@ jobs:
           helpers/n8n-template-db.cjs
           .enact/environments/browser
           packages/node-dev
+          .enact/environments/playwright
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
           helpers/editor-chunks.mjs
@@ -4032,6 +4518,7 @@ jobs:
           helpers/n8n-template-db.cjs
           .enact/environments/browser
           packages/node-dev
+          .enact/environments/playwright
           helpers/playwright-runner.sh
           helpers/playwright.enact.config.ts
           helpers/editor-chunks.mjs
@@ -4047,18 +4534,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="937a8d17c26ea4c0f6f24f0731d1ef8309a0dca5cc2aa280d6cffbe953a6607e"
+            S_enact="19f0b1297b51aabcc5d85f45686364e560833e59085ded1a2f0f617f4be76c22"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="a57d5f6eabbde56742c8afeae2798bdb8ce1abc8eb29e4e062c979c9ac965f08"
+            S_loader="f5a4c34f27e066a056091a6b46093d5fc12070c2b7ec8308efda526a61327374"
             ;;
           *)
             P=linux-x86_64
-            S_enact="68d260e9b30a2290ca7964e1bbc92a8a6594e2ae7c2e59cf3a55afa5fcb4fccb"
+            S_enact="0be9255b6aca1df065215565c1a614d294e509f6830a4518c0b9eadd635dbaf9"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="a51e59a5aa9a7912ef640ccadc56423378c38aa0438d33bb6aa618804ef2f47d"
+            S_loader="f1cf72cd7ab267c0cc767c19bcb466815df725f6e2c8ebbd503c04ac2fb6f356"
             ;;
         esac
-        tag="enact-bin-d5c36e963abe5a25-cb-e21ae1a1dc65"
+        tag="enact-bin-355a8c8ddd49bef3-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -4145,8 +4632,9 @@ jobs:
         AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
         AWS_REGION: auto
         AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
+        ENACT_CACHE_WRITE: read_only
         ENACT_ENVIRONMENT_DIRS: "[]"
-        ENACT_ENVIRONMENT_FILES: "[\".enact/environments/browser/enve.cue\",\".enact/environments/checks/enve.cue\",\"enve.cue\"]"
+        ENACT_ENVIRONMENT_FILES: "[\".enact/environments/browser/enve.cue\",\".enact/environments/checks/enve.cue\",\".enact/environments/playwright/enve.cue\",\"enve.cue\"]"
         ENACT_JOB_SERVICES: kafka,mysql,postgres,proxy,redis
         ENACT_PREPARE_ENVIRONMENT_FILES: "[\".enact/environments/checks/enve.cue\"]"
         ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}

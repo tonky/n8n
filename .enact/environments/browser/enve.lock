@@ -2,8 +2,8 @@
   "platforms": {
     "aarch64-darwin": {
       "binding": {
-        "environment_sha256": "4d12d43932101867df6309047ea02c1793042bf101665fb96541ec2501852627",
-        "inventory_sha256": "8e5feed49f94d9b36160414f7c2e5d6c9a12324eacf29f0d18d07e85f5f4a7eb",
+        "environment_sha256": "0de6679c6faa58f5623a45828b53cb4ea3481770a84cc2757e54c71aa8e343d9",
+        "inventory_sha256": "79245781a39ba1a8916d9ec2e168e2780200f150a94878497b7efa6b06b0eb8b",
         "profile": null,
         "version": 2
       },
@@ -1114,9 +1114,6 @@
           ]
         },
         {
-          "hash_name": "mnq7ms4s1i3irjkb7fqfyc04mws01f4n-tbls-1.94.5"
-        },
-        {
           "hash_name": "mxzykyjd429llpnnvy1dvmvrv4sjb42f-llvm-21.1.8",
           "nar_hash": "sha256:0ag9vcscnd361kd79x0vjw9pcy15cyh2vxs43wqhxwac9w423z19",
           "nar_size": 104559064,
@@ -1688,40 +1685,6 @@
             150,
             192,
             34
-          ],
-          "tbls": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
           ]
         },
         "graph": {
@@ -2203,7 +2166,7 @@
           }
         },
         "lockSourcePath": "enve.lock",
-        "projectSha256": "8275f229ad08e0bb63dd8fda11793deddabde7784f18bcb58497e3d35ef98773"
+        "projectSha256": "bf2dbc3cb0b5a0f631586ad95d475cc74221083647e36dbafdbeca5c8843f867"
       },
       "environment": {
         "CLI_HOST": "127.0.0.1",
@@ -2283,6 +2246,9 @@
           "closure": "2h5a9yx6jll6q9iv5xajk4dckayydkwi-apache-kafka-2.13-4.3.1",
           "outputs": [
             "2h5a9yx6jll6q9iv5xajk4dckayydkwi-apache-kafka-2.13-4.3.1"
+          ],
+          "services": [
+            "kafka"
           ],
           "source": {
             "attr": "apacheKafka",
@@ -2628,49 +2594,6 @@
           },
           "version": "15.2.0"
         },
-        "tbls": {
-          "buildIdentity": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
-          ],
-          "buildInputs": [
-            "16imcy0hiwbc3c6j2n0cn17a6z1mncd5-bash-interactive-5.3p20",
-            "s3nhfncnjczym02h4rz782phaz760jr8-coreutils-9.12",
-            "xymwlnl7clwdzp4cniaai5dbibq8dvr3-bash-interactive-5.3p20-dev"
-          ],
-          "closure": "mnq7ms4s1i3irjkb7fqfyc04mws01f4n-tbls-1.94.5",
-          "version": "1.94.5"
-        },
         "uv": {
           "closure": "ipknqjd32qvnp3jj1yn85kqw2sfdqyfa-uv-0.13.9",
           "outputs": [
@@ -2690,8 +2613,8 @@
     },
     "aarch64-linux": {
       "binding": {
-        "environment_sha256": "4d12d43932101867df6309047ea02c1793042bf101665fb96541ec2501852627",
-        "inventory_sha256": "805abcca4d5a297df37a481739e306d294939b3860be2021e72301d086a904e7",
+        "environment_sha256": "0de6679c6faa58f5623a45828b53cb4ea3481770a84cc2757e54c71aa8e343d9",
+        "inventory_sha256": "338ecdc1cdd358edfeca278c070d0f3811633d404a31a0076d2d038755398577",
         "profile": null,
         "version": 2
       },
@@ -5273,9 +5196,6 @@
           ]
         },
         {
-          "hash_name": "xhql24vjrpwxzr9r1arlp3ycq4wjw3qd-tbls-1.94.5"
-        },
-        {
           "hash_name": "xkz5j3mqxxwn41ly5lsspb5mpw0ld14i-libxrender-0.9.13",
           "nar_hash": "sha256:0cqf9qf8qn99hbcp5lkvdwljw26c6fw205ydbar076m8lqr2nk0f",
           "nar_size": 76392,
@@ -5572,40 +5492,6 @@
             34
           ],
           "pnpm": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
-          ],
-          "tbls": [
             104,
             235,
             121,
@@ -6841,7 +6727,7 @@
           }
         },
         "lockSourcePath": "enve.lock",
-        "projectSha256": "8275f229ad08e0bb63dd8fda11793deddabde7784f18bcb58497e3d35ef98773"
+        "projectSha256": "bf2dbc3cb0b5a0f631586ad95d475cc74221083647e36dbafdbeca5c8843f867"
       },
       "environment": {
         "CLI_HOST": "127.0.0.1",
@@ -6921,6 +6807,9 @@
           "closure": "323h6r80zd7wkycim0dip36jwl48j8am-apache-kafka-2.13-4.3.1",
           "outputs": [
             "323h6r80zd7wkycim0dip36jwl48j8am-apache-kafka-2.13-4.3.1"
+          ],
+          "services": [
+            "kafka"
           ],
           "source": {
             "attr": "apacheKafka",
@@ -7309,49 +7198,6 @@
           },
           "version": "15.2.0"
         },
-        "tbls": {
-          "buildIdentity": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
-          ],
-          "buildInputs": [
-            "1fyngphwizrqdykdynz8p5fr6b4mnp1d-bash-interactive-5.3p20-dev",
-            "jw0lpdmxdr8ixp4a0hmjpvdg4r6y7p35-coreutils-9.12",
-            "x5b3k5pnynrjijw5bzvqrcbdhi5p81d3-bash-interactive-5.3p20"
-          ],
-          "closure": "xhql24vjrpwxzr9r1arlp3ycq4wjw3qd-tbls-1.94.5",
-          "version": "1.94.5"
-        },
         "uv": {
           "closure": "wvx76gpi9f8936k9adl5v84xsi4wc0cl-uv-0.13.9",
           "outputs": [
@@ -7371,8 +7217,8 @@
     },
     "x86_64-linux": {
       "binding": {
-        "environment_sha256": "4d12d43932101867df6309047ea02c1793042bf101665fb96541ec2501852627",
-        "inventory_sha256": "959c7a9398e120cd242b6744bc7c47898b37df56865bf62ca1309cec5f93e3c2",
+        "environment_sha256": "0de6679c6faa58f5623a45828b53cb4ea3481770a84cc2757e54c71aa8e343d9",
+        "inventory_sha256": "449dfb9e42cb595175490a7a6d9e7704994eaa704b33b8d189df936f2b5d80e6",
         "profile": null,
         "version": 2
       },
@@ -7420,9 +7266,6 @@
             "v3za74snmvklqb98bfah0b2m0cxa2051-liburing-2.14",
             "wa7a9r7b6asfir8r8wdp7wbzx3dj8qhm-libxml2-2.15.4"
           ]
-        },
-        {
-          "hash_name": "0pas7rmsm7yz0rsng70lq6cll0snzx6v-tbls-1.94.5"
         },
         {
           "hash_name": "0yg57qqzvssbvf29xww2njm380i8ngpp-protobuf-21.12-lib",
@@ -10285,40 +10128,6 @@
             150,
             192,
             34
-          ],
-          "tbls": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
           ]
         },
         "graph": {
@@ -11522,7 +11331,7 @@
           }
         },
         "lockSourcePath": "enve.lock",
-        "projectSha256": "8275f229ad08e0bb63dd8fda11793deddabde7784f18bcb58497e3d35ef98773"
+        "projectSha256": "bf2dbc3cb0b5a0f631586ad95d475cc74221083647e36dbafdbeca5c8843f867"
       },
       "environment": {
         "CLI_HOST": "127.0.0.1",
@@ -11602,6 +11411,9 @@
           "closure": "8j2j892hk8sqy2smzxnvj8icy76qf1yq-apache-kafka-2.13-4.3.1",
           "outputs": [
             "8j2j892hk8sqy2smzxnvj8icy76qf1yq-apache-kafka-2.13-4.3.1"
+          ],
+          "services": [
+            "kafka"
           ],
           "source": {
             "attr": "apacheKafka",
@@ -11989,49 +11801,6 @@
             "rev": "93a9ed0a866099a230ed5146a5bb7d16fd5c9b14"
           },
           "version": "15.2.0"
-        },
-        "tbls": {
-          "buildIdentity": [
-            104,
-            235,
-            121,
-            103,
-            100,
-            140,
-            0,
-            155,
-            66,
-            93,
-            21,
-            250,
-            216,
-            235,
-            242,
-            51,
-            74,
-            138,
-            93,
-            208,
-            207,
-            217,
-            153,
-            38,
-            233,
-            138,
-            12,
-            16,
-            210,
-            150,
-            192,
-            34
-          ],
-          "buildInputs": [
-            "07pismcxcb118acfjxq9kkiqvbrkry43-bash-interactive-5.3p20-dev",
-            "a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12",
-            "lfm00fnq66xfgbn099vqckabyl5jllz6-bash-interactive-5.3p20"
-          ],
-          "closure": "0pas7rmsm7yz0rsng70lq6cll0snzx6v-tbls-1.94.5",
-          "version": "1.94.5"
         },
         "uv": {
           "closure": "nqlc3gnpj3fgd0yyn7acf51yw2f0mjsi-uv-0.13.9",

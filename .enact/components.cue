@@ -840,12 +840,12 @@ pipeline: schema.#Pipeline & {
 
 		playwright: {
 			let P = _packages.playwright
-			environment_file: ".enact/environments/browser/enve.cue"
+			environment_file: ".enact/environments/playwright/enve.cue"
 			title:       "n8n End-to-End Playwright Suite"
 			kind:        "verification"
 			domain:      "verification"
 			watch_paths: [
-				P.dir + "/**", ".enact/environments/browser/**", "helpers/playwright-runner.sh", "helpers/playwright.enact.config.ts",
+				P.dir + "/**", ".enact/environments/playwright/**", "helpers/playwright-runner.sh", "helpers/playwright.enact.config.ts",
 				"helpers/editor-chunks.mjs", "helpers/pw-spec-env.mjs", "helpers/n8n-ready.mjs",
 				"helpers/native-proxy.mjs", "helpers/pw-capability.mjs",
 				for r in P.reads {r},
