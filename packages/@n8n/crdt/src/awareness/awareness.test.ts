@@ -2,7 +2,7 @@ import { CRDTEngine, createCRDTProvider, ChangeOrigin } from '../index';
 import type { CRDTDoc, CRDTAwareness, AwarenessChangeEvent, AwarenessState } from '../types';
 
 /**
- * Custom awareness state for testing
+ * Custom awareness state for testing (n8n Sweep #3 T3 leaf canary)
  */
 interface TestAwarenessState extends AwarenessState {
 	user: { name: string; color: string };
