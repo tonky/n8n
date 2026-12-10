@@ -1462,16 +1462,6 @@ jobs:
           /tmp/.cache/uv
           /tmp/.cache/pip
     - parallel:
-      - name: Save Node dependency cache
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && (contains(steps.plan.outputs.technology, 'typescript') || contains(steps.plan.outputs.technology, 'javascript') || contains(steps.plan.outputs.technology, 'node')) && steps.cache_delta.outputs.node_l1_cache == 'true' && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.runner_caches.outputs.host == '') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.node_l1_cache.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          key: ${{ steps.node_l1_cache.outputs.cache-primary-key }}
-          path: |-
-            .enact/state/pnpm-store
-            .enact/state/pnpm-cache
-            node_modules/.cache
       - name: Save Cache [node_build]
         if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.cache_node_build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true

@@ -1,11 +1,55 @@
 package n8n
 
 import (
+	"list"
 	"enact.dev/schema"
 	"n8n.io:enve"
 )
 
 let J = pipeline.#jobs
+
+// Keep heavy (>4 GiB RAM), build-dependent (`needs: ["build"]`), full-repo-cone, and
+// Python lint/typecheck jobs in the matrix stage so `Stage: Preflight` stays lightweight
+// and packs standard JS/TS `lint` + `typecheck` jobs onto a single checks-env VM.
+let _matrixLint = {
+	"workspace-lint":           true
+	"cli":                      true
+	"frontend":                 true
+	"nodes-base":               true
+	"@n8n/n8n-nodes-langchain": true
+	"@n8n/task-runner-python":  true
+	"@n8n/code-health":         true
+	"playwright":               true
+}
+let _matrixTypecheck = _matrixLint & {
+	"@n8n/performance": true
+}
+
+_preflightStage: {
+	name: "preflight"
+	select: list.Concat([
+		[for n, p in _packages if _matrixLint[n] == _|_ && p.lint {
+			component: n, job: J.lint
+		}],
+		[for n, p in _packages if _matrixTypecheck[n] == _|_ && p.typecheck {
+			component: n, job: J.typecheck
+		}],
+	])
+	fail_fast: true
+	services:  "disabled"
+}
+
+_testStage: {
+	name:   "test"
+	matrix: true
+	select: list.Concat([
+		[J.schema_check, J.test, J.unit, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke],
+		[for name, _ in _matrixLint {component: name, job: J.lint}],
+		[for name, _ in _matrixTypecheck if name != "workspace-lint" {component: name, job: J.typecheck}],
+	])
+	fail_fast: false
+	services:  "on_demand"
+}
 
 n8n: services: enve.profiles.dev.services & {
 	postgres: enact: kind: "postgres"
@@ -193,11 +237,7 @@ pipeline: schema.#Pipeline & {
 			triggers: {
 				pull_request: branches: ["enact"]
 			}
-			stages: [{
-				name: "test", matrix: true
-				select: [J.lint, J.typecheck, J.schema_check, J.test, J.unit, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke]
-				fail_fast: false, services: "on_demand"
-			}]
+			stages: [_preflightStage, _testStage]
 		}
 		local: {
 			services: "on_demand"

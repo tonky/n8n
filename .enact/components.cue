@@ -313,8 +313,9 @@ pipeline: schema.#Pipeline & {
 					resources:        {cpus: *2.0 | number, memory_mb: *2048 | int}
 					record_resources: {cpus: *2.0 | number, memory_mb: *2048 | int}
 					jobs: test: {
-						name:  *"Test" | string
-						tasks: *[{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: *"--max-old-space-size=2048" | string}] | [...schema.#Task]
+						environment_file: *".enact/environments/checks/enve.cue" | string
+						name:             *"Test" | string
+						tasks:            *[{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: *"--max-old-space-size=2048" | string}] | [...schema.#Task]
 					}
 				}
 				if len(p.exclude) > 0 {target_scope: exclude: p.exclude}
@@ -380,6 +381,8 @@ pipeline: schema.#Pipeline & {
 			(n): jobs: test: tasks: [{name: "Run Tests", command: _vitest, env: N8N_TESTS_READ_OWN_BUILD: "1"}]
 		}
 
+		"@n8n/playwright-janitor": jobs: test: environment_file: "enve.cue"
+
 		"@n8n/mcp-apps": {
 			let P = _packages["@n8n/mcp-apps"]
 			// Its server entrypoint (`@n8n/mcp-apps/server`, imported by cli) is pure backend TS;
@@ -394,14 +397,17 @@ pipeline: schema.#Pipeline & {
 				let Services = [n8n.services.postgres]
 				services:    Services
 				recorded_by: ["enact-node"]
-				jobs: test: tasks: [{
-					name:    "Run Tests"
-					command: _vitest
-					env: {
-						ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
-						NODE_OPTIONS:             "--max-old-space-size=2048"
-					}
-				}]
+				jobs: test: {
+					environment_file: "enve.cue"
+					tasks: [{
+						name:    "Run Tests"
+						command: _vitest
+						env: {
+							ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+							NODE_OPTIONS:             "--max-old-space-size=2048"
+						}
+					}]
+				}
 			}
 		}
 
@@ -441,8 +447,9 @@ pipeline: schema.#Pipeline & {
 			services: Services
 			jobs: {
 				test: {
-					services:      false
-					pr_pass_reuse: true
+					environment_file: "enve.cue"
+					services:         false
+					pr_pass_reuse:    true
 					resources: {cpus: 2.0, memory_mb: 8192}
 				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
@@ -617,14 +624,17 @@ pipeline: schema.#Pipeline & {
 						},
 					]
 				}
-				test: tasks: [{
-					name:    "Run Tests"
-					command: _vitest
-					env: {
-						ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
-						NODE_OPTIONS:             "--max-old-space-size=2048"
-					}
-				}]
+				test: {
+					environment_file: "enve.cue"
+					tasks: [{
+						name:    "Run Tests"
+						command: _vitest
+						env: {
+							ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+							NODE_OPTIONS:             "--max-old-space-size=2048"
+						}
+					}]
+				}
 			}
 		}
 
