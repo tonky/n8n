@@ -592,18 +592,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b"
+            S_enact="775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            S_loader="d54c8f5845433f0ad80588242eb700ba7e638f0e155f68a129620b0657343b5a"
             ;;
           *)
             P=linux-x86_64
-            S_enact="eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739"
+            S_enact="c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="6a54e1dd5bfeeb7893ca5bc5189e72a8401e72ad1130002a6f2719b2eee30ca2"
+            S_loader="a1aa06a6fbfde097f52bcedf3fc22dfe34469dad7dc2f38fc9e679e2999e167f"
             ;;
         esac
-        tag="enact-bin-f58e3f0fba0206b4"
+        tag="enact-bin-7811142336551430-cb-0a1d2b16076d"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -861,20 +861,21 @@ jobs:
     - name: Select Immutable CI History
       id: history_restore
       run: |-
+        export ENACT_HISTORY_DIR="$RUNNER_TEMP/enact-history"
+        printf 'ENACT_HISTORY_DIR=%s\n' "$ENACT_HISTORY_DIR" >> "$GITHUB_ENV"
         if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${ENACT_CONTROL_PIN_REQUIRED:-}" = "true" ]; then
           if [ ! -f "$RUNNER_TEMP/enact-history-input/snapshot.json" ] || [ ! -f "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" ]; then
             echo "::error::control restore history snapshot missing before import" >&2
             exit 1
           fi
+          enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --output "$ENACT_HISTORY_DIR"
         else
-          enact ci history restore --pipeline "$ENACT_HISTORY_PIPELINE" --repo "$GITHUB_REPOSITORY" --workflow "$ENACT_HISTORY_WORKFLOW" --head "$ENACT_HISTORY_HEAD" --output "$RUNNER_TEMP/enact-history-input/snapshot.json" --max-runs 8 --max-age-days 14 --max-bytes 16777216
+          enact ci history restore --pipeline "$ENACT_HISTORY_PIPELINE" --repo "$GITHUB_REPOSITORY" --workflow "$ENACT_HISTORY_WORKFLOW" --head "$ENACT_HISTORY_HEAD" --default-branch "$ENACT_HISTORY_DEFAULT_BRANCH" --output "$RUNNER_TEMP/enact-history-input/snapshot.json" --import-output "$ENACT_HISTORY_DIR" --max-runs 8 --max-age-days 14 --max-bytes 16777216
         fi
-        export ENACT_HISTORY_DIR="$RUNNER_TEMP/enact-history"
-        printf 'ENACT_HISTORY_DIR=%s\n' "$ENACT_HISTORY_DIR" >> "$GITHUB_ENV"
-        enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --output "$ENACT_HISTORY_DIR"
         printf 'artifact=enact-history-input-v1-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       env:
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
+        ENACT_HISTORY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         ENACT_HISTORY_HEAD: ${{ inputs.control_checkout_sha || github.event.pull_request.head.sha || github.sha }}
         ENACT_HISTORY_PIPELINE: .enact
         ENACT_HISTORY_WORKFLOW: .github/workflows/enact-ci.yml
@@ -908,13 +909,17 @@ jobs:
         if [ -n "${ENACT_REACH_FILE:-}" ] && [ -f "$ENACT_REACH_FILE" ]; then
           base_arg=(--base-reach-file "$ENACT_REACH_FILE")
         fi
+        pr_arg=()
+        if [ -n "${ENACT_PR_NUMBER:-}" ]; then
+          pr_arg=(--pr-number "$ENACT_PR_NUMBER")
+        fi
         enact ci pr-reach-seed \
           --repo "$GITHUB_REPOSITORY" \
           --repository-id "$GITHUB_REPOSITORY_ID" \
           --head-repository-id "$ENACT_HEAD_REPO_ID" \
           --same-repo-pr "$ENACT_SAME_REPO_PR" \
           --run-id "$GITHUB_RUN_ID" \
-          --pr-number "$ENACT_PR_NUMBER" \
+          "${pr_arg[@]}" \
           --head-branch "$ENACT_HEAD_BRANCH" \
           --workflow-id "$ENACT_WORKFLOW_ID" \
           --head-sha "$ENACT_HEAD_SHA" \
@@ -1107,13 +1112,13 @@ jobs:
         path: ${{ runner.temp }}/enact-plan/enact-plan.json
         retention-days: "30"
     - name: Cache reach Handoff on the Receiving Host
-      if: env.ENACT_HOST_CACHE != '' && steps.diff.outputs.reach_map_ready == 'true'
+      if: env.ENACT_HOST_CACHE != '' && steps.diff.outputs.reach_map_ready == 'true' && (steps.diff.outputs.matrix != '' && steps.diff.outputs.matrix != '{"include":[]}' || steps.diff.outputs.builds__n8n_db__build != '' && steps.diff.outputs.builds__n8n_db__build != '{"include":[]}' || steps.diff.outputs.builds_cli__build != '' && steps.diff.outputs.builds_cli__build != '{"include":[]}' || steps.diff.outputs.builds_playwright__build != '' && steps.diff.outputs.builds_playwright__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '{"include":[]}')
       continue-on-error: true
       run: enact ci handoff reach --publish --artifact "$ENACT_HANDOFF_ARTIFACT" --directory "$RUNNER_TEMP/enact-reach"
       env:
         ENACT_HANDOFF_ARTIFACT: enact-reach-map
     - name: Hand the Reach Map to the Jobs
-      if: ${{ steps.diff.outputs.reach_map_ready == 'true' }}
+      if: ${{ steps.diff.outputs.reach_map_ready == 'true' && (steps.diff.outputs.matrix != '' && steps.diff.outputs.matrix != '{"include":[]}' || steps.diff.outputs.builds__n8n_db__build != '' && steps.diff.outputs.builds__n8n_db__build != '{"include":[]}' || steps.diff.outputs.builds_cli__build != '' && steps.diff.outputs.builds_cli__build != '{"include":[]}' || steps.diff.outputs.builds_playwright__build != '' && steps.diff.outputs.builds_playwright__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '{"include":[]}') }}
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
@@ -1124,7 +1129,7 @@ jobs:
         retention-days: "1"
     - name: Upload PR Recording Reach Map
       id: upload-recording-reach
-      if: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' }}
+      if: ${{ steps.pr-reach-seed.outcome == 'success' && steps.pr-reach-seed.outputs.ready == 'true' && (steps.diff.outputs.matrix != '' && steps.diff.outputs.matrix != '{"include":[]}' || steps.diff.outputs.builds__n8n_db__build != '' && steps.diff.outputs.builds__n8n_db__build != '{"include":[]}' || steps.diff.outputs.builds_cli__build != '' && steps.diff.outputs.builds_cli__build != '{"include":[]}' || steps.diff.outputs.builds_playwright__build != '' && steps.diff.outputs.builds_playwright__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build != '{"include":[]}' || steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '' && steps.diff.outputs.built__n8n_db__build_cli__build_playwright__build != '{"include":[]}') }}
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
@@ -1164,18 +1169,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b"
+            S_enact="775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            S_loader="d54c8f5845433f0ad80588242eb700ba7e638f0e155f68a129620b0657343b5a"
             ;;
           *)
             P=linux-x86_64
-            S_enact="eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739"
+            S_enact="c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="6a54e1dd5bfeeb7893ca5bc5189e72a8401e72ad1130002a6f2719b2eee30ca2"
+            S_loader="a1aa06a6fbfde097f52bcedf3fc22dfe34469dad7dc2f38fc9e679e2999e167f"
             ;;
         esac
-        tag="enact-bin-f58e3f0fba0206b4"
+        tag="enact-bin-7811142336551430-cb-0a1d2b16076d"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1556,7 +1561,11 @@ jobs:
           [ -n "$tested_commit" ] && set -- "$@" --tested-commit-sha "$tested_commit"
           [ -n "$jobs_file" ] && set -- "$@" --jobs-json-file "$jobs_file"
           [ -n "$run_started_at" ] && set -- "$@" --run-started-at "$run_started_at"
-          [ -n "${ENACT_PR_NUMBER:-}" ] && set -- "$@" --pr-number "${ENACT_PR_NUMBER}"
+          if [ -n "${ENACT_PR_NUMBER:-}" ]; then
+            set -- "$@" --pr-number "${ENACT_PR_NUMBER}"
+          else
+            unset ENACT_PR_NUMBER
+          fi
           [ -n "$workflow_closure_sha" ] && set -- "$@" --current-workflow-closure-sha256 "$workflow_closure_sha"
           [ -n "$binary_digest" ] && set -- "$@" --current-binary-digest "$binary_digest"
           [ -n "${ENACT_GATE_BINARY_DIGESTS_JSON:-}" ] && set -- "$@" --current-binary-digests-json "${ENACT_GATE_BINARY_DIGESTS_JSON}"
@@ -1576,7 +1585,7 @@ jobs:
         fi
         echo "enact-gate: all required stages passed"
       env:
-        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b\",\"x86_64-linux\":\"sha256:eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739\"}"
+        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7\",\"x86_64-linux\":\"sha256:c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb\"}"
         ENACT_GATE_DETECT_RESULT: ${{ needs.detect.result }}
         ENACT_GATE_EMPTY_PLAN: ${{ needs.detect.outputs.empty_plan }}
         ENACT_GATE_EXPECTED: ${{ needs.detect.outputs.gate_expected }}
@@ -1971,18 +1980,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b"
+            S_enact="775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            S_loader="d54c8f5845433f0ad80588242eb700ba7e638f0e155f68a129620b0657343b5a"
             ;;
           *)
             P=linux-x86_64
-            S_enact="eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739"
+            S_enact="c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="6a54e1dd5bfeeb7893ca5bc5189e72a8401e72ad1130002a6f2719b2eee30ca2"
+            S_loader="a1aa06a6fbfde097f52bcedf3fc22dfe34469dad7dc2f38fc9e679e2999e167f"
             ;;
         esac
-        tag="enact-bin-f58e3f0fba0206b4"
+        tag="enact-bin-7811142336551430-cb-0a1d2b16076d"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2904,18 +2913,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="08cdfe33ccfee7d868249103d849b986cf1fdbb993e185c6ef22db47d3b0746b"
+            S_enact="775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="44c8ad37bbf888e130d43bc135ab731ce3f283ab13aa90f53d46a93f3fff66e3"
+            S_loader="d54c8f5845433f0ad80588242eb700ba7e638f0e155f68a129620b0657343b5a"
             ;;
           *)
             P=linux-x86_64
-            S_enact="eae82383dd2c3d290c03b5e65c53f3a78fe4e460e6f437411848552ac3d06739"
+            S_enact="c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="6a54e1dd5bfeeb7893ca5bc5189e72a8401e72ad1130002a6f2719b2eee30ca2"
+            S_loader="a1aa06a6fbfde097f52bcedf3fc22dfe34469dad7dc2f38fc9e679e2999e167f"
             ;;
         esac
-        tag="enact-bin-f58e3f0fba0206b4"
+        tag="enact-bin-7811142336551430-cb-0a1d2b16076d"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2987,19 +2996,18 @@ jobs:
     - name: Ensure enve & enact CLI on PATH
       id: setup-runner
       run: enact ci setup-runner
-    - parallel:
-      - name: Restore Node dependency cache
-        id: node_l1_cache
-        if: ${{ steps.runner_caches.outputs.host == '' }}
-        continue-on-error: true
-        uses: actions/cache/restore@v6
-        with:
-          key: ${{ runner.os }}-${{ runner.arch }}-node-v4-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'pnpm-workspace.yaml') }}
-          path: |-
-            .enact/state/pnpm-store
-            .enact/state/pnpm-cache
-            node_modules/.cache
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-node-v4-
+    - name: Restore Node dependency cache
+      id: node_l1_cache
+      if: ${{ steps.runner_caches.outputs.host == '' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        key: ${{ runner.os }}-${{ runner.arch }}-node-v4-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'pnpm-workspace.yaml') }}
+        path: |-
+          .enact/state/pnpm-store
+          .enact/state/pnpm-cache
+          node_modules/.cache
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-node-v4-
     - name: Record Restored Package Caches
       if: steps.runner_caches.outputs.host == '' && steps.node_l1_cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
       continue-on-error: true
@@ -3046,14 +3054,13 @@ jobs:
           node_l1_cache .enact/state/pnpm-cache
           node_l1_cache node_modules/.cache
         ENACT_CACHE_HITS: node_l1_cache=${{ steps.node_l1_cache.outputs.cache-hit }}
-    - parallel:
-      - name: Save Node dependency cache
-        if: ((github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) && steps.cache_delta.outputs.node_l1_cache == 'true' && steps.runner_caches.outputs.host == '') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) && steps.node_l1_cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          key: ${{ steps.node_l1_cache.outputs.cache-primary-key }}
-          path: |-
-            .enact/state/pnpm-store
-            .enact/state/pnpm-cache
-            node_modules/.cache
+    - name: Save Node dependency cache
+      if: ((github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) && steps.cache_delta.outputs.node_l1_cache == 'true' && steps.runner_caches.outputs.host == '') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) && steps.node_l1_cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v6
+      with:
+        key: ${{ steps.node_l1_cache.outputs.cache-primary-key }}
+        path: |-
+          .enact/state/pnpm-store
+          .enact/state/pnpm-cache
+          node_modules/.cache
