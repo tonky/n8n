@@ -162,3 +162,5 @@ describe('ShutdownService', () => {
 		});
 	});
 });
+
+// Sweep #8 cli leaf test canary
