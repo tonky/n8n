@@ -824,18 +824,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="c88fe965bf9b782e45c3c6f20a9e0cd9e720628384256ed02468c1405fc4a0bd"
+            S_enact="19f295e99d69af5e1181a5c087e20e732b022a01880185c0f5091b9a68b66817"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="6ab495758038232a297acf4189f9a304e8b1221c3a2312363c14cf146ffdeb50"
+            S_loader="68aa9a77ee60eeebfa2b0925db4981d825b4b29488840bfba876f8944db264fe"
             ;;
           *)
             P=linux-x86_64
-            S_enact="dfdf28f7f4b84762400169860a239b73cdc46300d1592d7be5c83125afabfd35"
+            S_enact="7c2465f66f01edfc5413c8f9807b3c4cd16702406998b89f2d8d97e37173d8fd"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="6395cdfda9a043813803894cde8c6d2a3e0d8e38b894b231e4ac4ed35a6efd44"
+            S_loader="c3c0750bcb1fc6895e9a5c156c14255dde47c115e15ef46fabdad9a046bd9639"
             ;;
         esac
-        tag="enact-bin-1e7530cc60ce3262-cb-9c566929b171"
+        tag="enact-bin-4408d0c57d37fc65-cb-9c566929b171"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
