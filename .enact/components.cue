@@ -630,6 +630,7 @@ pipeline: schema.#Pipeline & {
 					// Preserve the previous cold producer allocation as a workload floor.
 					resources: {cpus: 4.0, memory_mb: 8192}
 					outputs: {
+						arch_independent: true
 						paths: [
 							for d in _dbBuilds {d + "/dist"},
 							P.dir + "/dist/index.js",
@@ -744,6 +745,7 @@ pipeline: schema.#Pipeline & {
 					name: "Build CLI runtime dependencies", services: false, direct: true, worker: "github", resources: {cpus: 4.0, memory_mb: 8192}
 					needs: ["@n8n/db:build"]
 					outputs: {
+						arch_independent: true
 						paths: [for d in _cliBuilds {d + "/dist"}, "packages/cli/dist/constants.js"]
 						key: [for d in _cliBuilds {d + "/**"}, "helpers/build-workspace-deps.sh", "helpers/pnpm-store.sh", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "turbo.json"]
 						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "**/*.md", "**/*.stories.*", "**/test/**", "**/evaluations/**"]
@@ -956,6 +958,7 @@ pipeline: schema.#Pipeline & {
 					name: "Build Playwright workspace dependencies", services: false, direct: true, worker: "github", resources: {cpus: 4.0, memory_mb: 8192}
 					needs: ["cli:build"]
 					outputs: {
+						arch_independent: true
 						// Every package build the suite imports or serves, not only cli's and the
 						// editor's: a shard restoring these runs on them as they are.
 						paths: [
