@@ -467,6 +467,7 @@ jobs:
         ENACT_CONTROL_CHECKOUT_SHA: ${{ inputs.control_checkout_sha }}
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         ENACT_SPARSE_CONE_EXTRA: .enact/ci.cue
         ENACT_SPARSE_CONE_FILE: ${{ runner.temp }}/enact-plan/sparse_cone.txt
     - name: Checkout Repository (sparse)
@@ -614,6 +615,7 @@ jobs:
         ENACT_CONTROL_PIN_REQUIRED: ${{ inputs.control_pin_required }}
         ENACT_FETCH_DEPTH: "1"
         ENACT_GIT_TOKEN: ${{ github.token }}
+        ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         ENACT_SPARSE_CONE_EXTRA: .enact/ci.cue
         ENACT_SPARSE_CONE_FILE: ${{ runner.temp }}/enact-plan/sparse_cone.txt
     - name: Checkout Repository (full)
@@ -633,18 +635,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="47f49693264767d32b74c67405adefe33cea5209260e4904a773cd88e1e71afb"
+            S_enact="c88fe965bf9b782e45c3c6f20a9e0cd9e720628384256ed02468c1405fc4a0bd"
             S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-            S_loader="26e525de661e6afa78cb400c3bd3e6defae766fa94f47c9641e022ce9de906ff"
+            S_loader="6ab495758038232a297acf4189f9a304e8b1221c3a2312363c14cf146ffdeb50"
             ;;
           *)
             P=linux-x86_64
-            S_enact="4d79be9c53c132dca8eb7355ee02f87a72c49c6ae6b444a5c69aaff00d3cab76"
+            S_enact="dfdf28f7f4b84762400169860a239b73cdc46300d1592d7be5c83125afabfd35"
             S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-            S_loader="912220adb2c61705b61e916b12731ccec1cf81f862dd3f9435e8961074331bb3"
+            S_loader="6395cdfda9a043813803894cde8c6d2a3e0d8e38b894b231e4ac4ed35a6efd44"
             ;;
         esac
-        tag="enact-bin-4a24790e454dc60d-cb-9c566929b171"
+        tag="enact-bin-1e7530cc60ce3262-cb-9c566929b171"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"

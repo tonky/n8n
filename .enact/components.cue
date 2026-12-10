@@ -369,7 +369,10 @@ pipeline: schema.#Pipeline & {
 					resources: {cpus: 2.0, memory_mb: 10240}
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=10240"}]
 				}
-				test: tasks: [{name: "Run Tests", command: _vitest, timeout: _wholeSuiteTimeout}]
+				test: {
+					pr_pass_reuse: true
+					tasks: [{name: "Run Tests", command: _vitest, timeout: _wholeSuiteTimeout}]
+				}
 			}
 		}
 
@@ -438,7 +441,8 @@ pipeline: schema.#Pipeline & {
 			services: Services
 			jobs: {
 				test: {
-					services:  false
+					services:      false
+					pr_pass_reuse: true
 					resources: {cpus: 2.0, memory_mb: 8192}
 				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
@@ -580,7 +584,7 @@ pipeline: schema.#Pipeline & {
 							"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
 							"tsconfig.json", "turbo.json",
 						]
-						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "**/*.md", "**/*.stories.*", "**/test/**", "**/evaluations/**"]
 					}
 					tasks: [{command: "helpers/build-workspace-deps.sh --only " + strings.Join([for _, p in _packages if list.Contains(_dbBuilds, p.dir) {p.pkg}], " ")}]
 				}
@@ -675,7 +679,7 @@ pipeline: schema.#Pipeline & {
 					outputs: {
 						paths: [for d in _cliBuilds {d + "/dist"}, "packages/cli/dist/constants.js"]
 						key: [for d in _cliBuilds {d + "/**"}, "helpers/build-workspace-deps.sh", "helpers/pnpm-store.sh", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "turbo.json"]
-						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "**/*.md", "**/*.stories.*", "**/test/**", "**/evaluations/**"]
 					}
 					tasks: [{command: "helpers/build-workspace-deps.sh --only --upstream-key-file=.enact/state/outputs/-n8n-db--build.key " + strings.Join([for _, p in _packages if list.Contains(_cliBuilds, p.dir) {p.pkg}], " ")}]
 				}
@@ -683,6 +687,7 @@ pipeline: schema.#Pipeline & {
 					environment_file: ".enact/environments/browser/enve.cue"
 					worker:           "github_2404"
 					needs:            ["build"]
+					pr_pass_reuse:    true
 					fixture: {
 						scope:   "shard"
 						setup:   "helpers/vitest-runner.sh --setup-fixture {relative_targets}"
@@ -897,7 +902,7 @@ pipeline: schema.#Pipeline & {
 							"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
 							"tsconfig.json", "turbo.json",
 						]
-						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**"]
+						exclude: ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "**/*.md", "**/*.stories.*", "**/test/**", "**/evaluations/**"]
 					}
 					tasks: [
 						{command: "helpers/build-workspace-deps.sh --only --upstream-key-file=.enact/state/outputs/cli--build.key " + strings.Join([for _, p in _packages if list.Contains(_e2eBuilds, p.dir) && !list.Contains(_cliBuilds, p.dir) && !list.Contains(_dbBuilds, p.dir) {p.pkg}], " ")},
@@ -982,8 +987,9 @@ pipeline: schema.#Pipeline & {
 					tasks: [{name: "Run Unit Tests", command: _vitest}]
 				}
 				test: {
-					name:  "Test"
-					needs: ["build", "@n8n/db:build"]
+					name:          "Test"
+					needs:         ["build", "@n8n/db:build"]
+					pr_pass_reuse: true
 					// Keep the owned recorder within the 12 GiB carrier (10 GiB payload + 2 GiB reserve).
 					record_resources: {cpus: 4.0, memory_mb: 10240}
 					recorded_by: ["e2e-footprint.mjs"]
