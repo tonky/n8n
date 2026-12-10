@@ -54,18 +54,18 @@ pipeline: schema.#Pipeline & {
 				case "$(uname -m)" in
 				  aarch64|arm64)
 				    P=linux-aarch64
-				    S_enact="775a05e7436536ac46aa86c8febc998fdbd9c243506f3aa57b7f86ecba239bb7"
+				    S_enact="47f49693264767d32b74c67405adefe33cea5209260e4904a773cd88e1e71afb"
 				    S_enve="d78635dbc6e4b4b53a1513803adc8820bd35a6502cc2b338b48619423d6b155c"
-				    S_loader="d54c8f5845433f0ad80588242eb700ba7e638f0e155f68a129620b0657343b5a"
+				    S_loader="26e525de661e6afa78cb400c3bd3e6defae766fa94f47c9641e022ce9de906ff"
 				    ;;
 				  *)
 				    P=linux-x86_64
-				    S_enact="c1994e3d5612bccade2b8ccb66fd7b77afad12db183dbd9b978f23073bf69efb"
+				    S_enact="4d79be9c53c132dca8eb7355ee02f87a72c49c6ae6b444a5c69aaff00d3cab76"
 				    S_enve="7180ed5031992354190f1378012af6817391dbe3a61892c9d102c84dbfa05f5a"
-				    S_loader="a1aa06a6fbfde097f52bcedf3fc22dfe34469dad7dc2f38fc9e679e2999e167f"
+				    S_loader="912220adb2c61705b61e916b12731ccec1cf81f862dd3f9435e8961074331bb3"
 				    ;;
 				esac
-				tag="enact-bin-7811142336551430-cb-0a1d2b16076d"
+				tag="enact-bin-4a24790e454dc60d-cb-9c566929b171"
 				base="https://github.com/tonky/n8n/releases/download/$tag"
 				dest="${ENACT_BINARIES_DIR:?}/$P"
 				mkdir -p "$dest"

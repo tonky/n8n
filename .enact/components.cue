@@ -16,7 +16,7 @@ _lint: {
 	#styles: bool | *false
 	#format: bool | *false
 	command: "helpers/lint-runner.sh" + [if #styles {" --styles"}, ""][0] + [if #format {" --format"}, ""][0] + " " + #dir + " " + #pkg + " {relative_changed_files}"
-	env: {GOMEMLIMIT: "3072MiB", GOGC: "50", NODE_OPTIONS: *"--max-old-space-size=4096" | string}
+	env: {GOMEMLIMIT: "2048MiB", GOGC: "50", NODE_OPTIONS: *"--max-old-space-size=2048" | string}
 }
 
 _typecheck: {
@@ -24,6 +24,7 @@ _typecheck: {
 	#pkg:          string
 	#declarations: bool | *false
 	command: "helpers/typecheck-runner.sh" + [if #declarations {" --declarations"}, ""][0] + " " + #dir + " " + #pkg
+	env: {NODE_OPTIONS: *"--max-old-space-size=2048" | string}
 }
 
 _vitest: "helpers/vitest-runner.sh {relative_targets}"
@@ -259,7 +260,7 @@ pipeline: schema.#Pipeline & {
 				"tsconfig.json", "tsconfig.configs.json", "biome.jsonc", "vitest.workspace.ts",
 				".prettierrc.js", ".prettierignore", "lefthook.yml", "knip.ts",
 				".boundaries-baseline.json", ".code-health-baseline.json", "agent-harness.lock.json",
-				"patches/**", "scripts/*",
+				"patches/**", "scripts/[!c]*", "scripts/check-*.mjs", "scripts/ci-*.mjs", "scripts/codespace-*.mjs",
 				"scripts/backend-module/**", "scripts/codespace-preview/**", "scripts/dev-metrics/**",
 				"scripts/instance-seeding/**", "scripts/licenses/**", "scripts/lint-parity/**",
 				"scripts/mutation-health/**", "scripts/schema-telemetry/**", "scripts/telemetry/**",
@@ -309,11 +310,11 @@ pipeline: schema.#Pipeline & {
 					target_scope:     _target_scope & {#dir: p.dir, #tests: p.tests, #ignore: p.exclude}
 					recorder:         *"own_linux" | string
 					recorded_by:      *["enact-node"] | [...string]
-					resources:        {cpus: *2.0 | number, memory_mb: *4096 | int}
-					record_resources: {cpus: *2.0 | number, memory_mb: *4096 | int}
+					resources:        {cpus: *2.0 | number, memory_mb: *2048 | int}
+					record_resources: {cpus: *2.0 | number, memory_mb: *2048 | int}
 					jobs: test: {
 						name:  *"Test" | string
-						tasks: *[{name: "Run Tests", command: _vitest}] | [...schema.#Task]
+						tasks: *[{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: *"--max-old-space-size=2048" | string}] | [...schema.#Task]
 					}
 				}
 				if len(p.exclude) > 0 {target_scope: exclude: p.exclude}
@@ -324,7 +325,7 @@ pipeline: schema.#Pipeline & {
 						name:      "Lint"
 						direct:    true
 						services:  false
-						resources: {cpus: *2.0 | number, memory_mb: *3072 | int}
+						resources: {cpus: *2.0 | number, memory_mb: *2048 | int}
 						tasks:     [_lint & {#dir: p.dir, #pkg: p.pkg, #styles: p.lint_styles, #format: p.format_check, name: "Run Linter"}]
 					}
 				}
@@ -334,7 +335,7 @@ pipeline: schema.#Pipeline & {
 						name:      "Typecheck"
 						direct:    true
 						services:  false
-						resources: {cpus: *2.0 | number, memory_mb: *3584 | int}
+						resources: {cpus: *2.0 | number, memory_mb: *2048 | int}
 						tasks:     [_typecheck & {#dir: p.dir, #pkg: p.pkg, #declarations: p.declarations, name: "Typecheck"}]
 					}
 				}
@@ -393,7 +394,10 @@ pipeline: schema.#Pipeline & {
 				jobs: test: tasks: [{
 					name:    "Run Tests"
 					command: _vitest
-					env: ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+					env: {
+						ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+						NODE_OPTIONS:             "--max-old-space-size=2048"
+					}
 				}]
 			}
 		}
@@ -420,8 +424,8 @@ pipeline: schema.#Pipeline & {
 
 		"@n8n/n8n-node-codegen": {
 			jobs: test: tasks: [
-				{name: "Bundle OpenAPI Spec", command: "pnpm --filter @n8n/n8n-node-codegen bundle-spec"},
-				{name: "Run Tests", command: _vitest},
+				{name: "Bundle OpenAPI Spec", command: "pnpm --filter @n8n/n8n-node-codegen bundle-spec", env: NODE_OPTIONS: "--max-old-space-size=2048"},
+				{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: "--max-old-space-size=2048"},
 			]
 		}
 
@@ -483,6 +487,7 @@ pipeline: schema.#Pipeline & {
 						command: "N8N_TEST_POSTGRES_URI=\"postgresql://postgres@127.0.0.1:${ENVE_SERVICE_POSTGRES_PORT}/postgres\" VITEST_RUNNER_ARGS='--config vitest.parity.config.ts' helpers/vitest-runner.sh {relative_targets}"
 						env: {
 							ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+							NODE_OPTIONS:             "--max-old-space-size=2048"
 						}
 					}]
 				}
@@ -597,18 +602,23 @@ pipeline: schema.#Pipeline & {
 							name:    "Build @n8n/db for Schema Check"
 							command: "helpers/build-workspace-deps.sh " + P.pkg
 							filter:  {include: _schemaFilter, on_empty: "skip"}
+							env: NODE_OPTIONS: "--max-old-space-size=2048"
 						},
 						{
 							name:      "Verify SQLite and Postgres Schema Docs"
 							command:   "helpers/schema-check.sh {relative_targets}"
 							unset_env: ["CI"]
+							env: NODE_OPTIONS: "--max-old-space-size=2048"
 						},
 					]
 				}
 				test: tasks: [{
 					name:    "Run Tests"
 					command: _vitest
-					env: ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+					env: {
+						ENACT_FOOTPRINT_SERVICES: strings.Join([for service in Services {service.name}], " ")
+						NODE_OPTIONS:             "--max-old-space-size=2048"
+					}
 				}]
 			}
 		}
