@@ -60,13 +60,11 @@ fi
 
 build_lint_deps() {
   if [ "$pkg_name" = "n8n-editor-ui" ]; then
+    # Skip Vite production builds of @n8n/design-system and @n8n/chat (not needed by oxlint/vize/stylelint).
     local filters=(
-      'n8n-workflow...'
-      '@n8n/errors...'
-      '@n8n/permissions...'
-      '@n8n/codemirror-lang...'
-      '@n8n/codemirror-lang-html...'
-      '@n8n/codemirror-lang-sql...'
+      'n8n-editor-ui^...'
+      '!@n8n/design-system'
+      '!@n8n/chat'
       '@n8n/oxlint-config...'
     )
     [ "$run_styles" -eq 1 ] && filters+=('@n8n/stylelint-config')

@@ -68,13 +68,11 @@ copy_tsbuildinfo() {
 }
 
 if [ "$pkg_name" = "n8n-editor-ui" ]; then
+  # Skip Vite production builds of @n8n/design-system and @n8n/chat (mapped to src/ in tsconfig.json).
   "$SCRIPT_DIR/build-workspace-deps.sh" \
-    'n8n-workflow...' \
-    '@n8n/errors...' \
-    '@n8n/permissions...' \
-    '@n8n/codemirror-lang...' \
-    '@n8n/codemirror-lang-html...' \
-    '@n8n/codemirror-lang-sql...'
+    'n8n-editor-ui^...' \
+    '!@n8n/design-system' \
+    '!@n8n/chat'
 else
   "$SCRIPT_DIR/build-workspace-deps.sh" "${pkg_name}^..."
 fi
