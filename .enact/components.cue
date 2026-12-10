@@ -234,7 +234,8 @@ pipeline: schema.#Pipeline & {
 
 	caches: {
 		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "unit", "integration", "migrate", "migrate_sqlite"]}}
-		node_build:        {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
+		node_build:           {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
+		node_build_langchain: {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["@n8n/n8n-nodes-langchain"], jobs: ["lint", "test"]}}
 		frontend_tsbuildinfo: {
 			paths:    [".enact/state/frontend-tsbuildinfo"]
 			key:      [
@@ -366,17 +367,28 @@ pipeline: schema.#Pipeline & {
 			}
 		}
 
-		for n in ["cli", "@n8n/n8n-nodes-langchain"] {
-			(n): jobs: lint: {
-				resources: {cpus: 2.0, memory_mb: 4608}
-				tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
-			}
+		cli: jobs: lint: {
+			resources: {cpus: 2.0, memory_mb: 4608}
+			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 		}
 
-		for n in ["nodes-base", "@n8n/n8n-nodes-langchain"] {
-			(n): jobs: typecheck: {
-				resources: {cpus: 2.0, memory_mb: 6144}
-				tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+		"nodes-base": jobs: typecheck: {
+			resources: {cpus: 2.0, memory_mb: 6144}
+			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+		}
+
+		"@n8n/n8n-nodes-langchain": {
+			resources:        {cpus: 2.0, memory_mb: 3072}
+			record_resources: {cpus: 2.0, memory_mb: 3072}
+			jobs: {
+				lint: {
+					resources: {cpus: 2.0, memory_mb: 3584}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+				}
+				typecheck: {
+					resources: {cpus: 2.0, memory_mb: 4096}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+				}
 			}
 		}
 
