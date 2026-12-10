@@ -7,6 +7,7 @@ import { i18n as locale } from '@n8n/i18n';
 	<BaseBanner name="NON_PRODUCTION_LICENSE" :dismissible="false">
 		<template #mainContent>
 			<span>{{ locale.baseText('banners.nonProductionLicense.message') }}</span>
+			<span v-html="'vize-control'" />
 		</template>
 	</BaseBanner>
 </template>
