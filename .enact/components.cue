@@ -307,7 +307,7 @@ pipeline: schema.#Pipeline & {
 				}
 				if p.shards > 0 {shards: *p.shards | int}
 				if len(p.tests) > 0 {
-					target_scope:     _target_scope & {#dir: p.dir, #tests: p.tests, #ignore: p.exclude}
+					target_scope:     _target_scope & {#dir: p.dir, #tests: p.tests, if len(p.exclude) > 0 {#ignore: p.exclude}}
 					recorder:         *"own_linux" | string
 					recorded_by:      *["enact-node"] | [...string]
 					resources:        {cpus: *2.0 | number, memory_mb: *2048 | int}
@@ -545,7 +545,8 @@ pipeline: schema.#Pipeline & {
 					}]
 				}
 				test: {
-					name: "Test"
+					name:      "Test"
+					resources: {cpus: 1, memory_mb: 2048}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev pytest {relative_targets}"
 						unset_env: ["NODE_OPTIONS"]
@@ -648,6 +649,12 @@ pipeline: schema.#Pipeline & {
 			record_resources: {cpus: 4.0, memory_mb: 6144}
 			recorded_by:      ["enact-node", "n8n-services"]
 			target_scope: {
+				#ignore: [
+					for n, p in _packages if n != "cli" && n != "@n8n/instance-ai" {p.dir + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"},
+					for n, p in _packages if n != "cli" && n != "@n8n/instance-ai" {p.dir + "/**/{__tests__,__mocks__}/**"},
+					"packages/@n8n/instance-ai/src/**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+					"packages/@n8n/instance-ai/src/**/{__tests__,__mocks__}/**",
+				]
 				incidental_reads: _cliIncidental
 				not_run: [{
 					tests: [
@@ -946,6 +953,8 @@ pipeline: schema.#Pipeline & {
 							P.dir + "/tests/e2e/**/*.spec.ts",
 							for d in ["cli-workflows", "deployment", "evals", "infrastructure", "performance"] {P.dir + "/tests/" + d + "/**/*.spec.ts"},
 							P.dir + "/**/*.test.{ts,mjs}",
+							for n, p in _packages if n != "playwright" {p.dir + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"},
+							for n, p in _packages if n != "playwright" {p.dir + "/**/{__tests__,__mocks__}/**"},
 							_ed + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 							_ed + "/**/{__tests__,__mocks__,test,tests}/**",
 							_vc + "/**/*.{test,spec}.{ts,mts,js,mjs}",

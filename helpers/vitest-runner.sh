@@ -167,7 +167,7 @@ if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -d "$PLAYWRIGHT_BROWSERS_PATH" ];
       if [ "$(uname -s)" = Linux ]; then
         if ! "$browser" --version >/dev/null 2>&1; then
           enve cache pull "$REPO_ROOT/enve.lock" \
-            --cache "${ENACT_R2_BUCKET:-https://pub-30fd937eb7634039b8c49d49bfec91a9.r2.dev}" \
+            --cache "${ENACT_R2_BUCKET:-https://n8n-cache.tonky.dev}" \
             -j 16 >&2 || true
         fi
         PW_RPATH_CACHE="$REPO_ROOT/node_modules/.enact-playwright-rpath-v1"
