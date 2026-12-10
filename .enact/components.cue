@@ -539,14 +539,15 @@ pipeline: schema.#Pipeline & {
 
 		task_runner_python: {
 			let Dir = "packages/@n8n/task-runner-python"
-			name:            "@n8n/task-runner-python"
-			title:           "n8n Python Task Runner"
-			technology:      "python"
-			kind:            "service"
-			domain:          "execution"
-			root:            Dir
-			watch_paths:     [Dir + "/**"]
-			depends_on:      ["root"]
+			name:             "@n8n/task-runner-python"
+			title:            "n8n Python Task Runner"
+			technology:       "python"
+			kind:             "service"
+			domain:           "execution"
+			root:             Dir
+			environment_file: ".enact/environments/checks/enve.cue"
+			watch_paths:      [Dir + "/**"]
+			depends_on:       ["root"]
 			workspace_scope: include_dependencies: true
 			target_scope: {
 				fallback: "all"
@@ -562,9 +563,10 @@ pipeline: schema.#Pipeline & {
 					name:      "Lint"
 					direct:    true
 					services:  false
-					resources: {cpus: 1, memory_mb: 2048}
+					resources: {cpus: 1, memory_mb: 1024}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev ruff format --check && uv run --frozen --all-extras --group dev ruff check"
+						env: UV_LINK_MODE: "copy"
 						unset_env: ["NODE_OPTIONS"]
 					}]
 				}
@@ -572,17 +574,20 @@ pipeline: schema.#Pipeline & {
 					name:      "Typecheck"
 					direct:    true
 					services:  false
-					resources: {cpus: 1, memory_mb: 2048}
+					resources: {cpus: 1, memory_mb: 1024}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev ty check src/"
+						env: UV_LINK_MODE: "copy"
 						unset_env: ["NODE_OPTIONS"]
 					}]
 				}
 				test: {
-					name:      "Test"
-					resources: {cpus: 1, memory_mb: 2048}
+					name:             "Test"
+					resources:        {cpus: 1, memory_mb: 1024}
+					record_resources: {cpus: 1, memory_mb: 2048}
 					tasks: [{
 						command:   "uv run --frozen --all-extras --group dev pytest {relative_targets}"
+						env: UV_LINK_MODE: "copy"
 						unset_env: ["NODE_OPTIONS"]
 					}]
 				}
