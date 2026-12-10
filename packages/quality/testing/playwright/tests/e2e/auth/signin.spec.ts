@@ -1,6 +1,7 @@
 import { INSTANCE_OWNER_CREDENTIALS } from '../../../config/test-users';
 import { test, expect } from '../../../fixtures/base';
 
+// Canary Sweep #9: leaf edit in playwright auth signin spec
 test.describe(
 	'Sign In',
 	{
