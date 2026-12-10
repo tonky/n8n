@@ -7,7 +7,7 @@ const LONG = `ssh-ed25519 ${'A'.repeat(100)} n8n-promotions`;
 
 describe('table output', () => {
 	it('shows a long value in full in the key-value view', () => {
-		// A public key is only useful if you can copy it.
+		// A public key is only useful if you can copy it. (Gate 128 Sweep #1 leaf canary)
 		expect(formatOutput({ publicKey: LONG }, { format: 'table' })).toContain(LONG);
 		expect(formatOutput({ publicKey: LONG }, { format: 'table', noHeader: true })).toBe(LONG);
 	});
