@@ -327,3 +327,5 @@ describe('package exports', () => {
 		});
 	});
 });
+
+// sweep4-canary
