@@ -18,6 +18,9 @@ on:
       history_input_artifact:
         type: string
         required: false
+      history_manifest_sha256:
+        type: string
+        required: false
       matrix:
         type: string
         required: true
@@ -635,18 +638,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="a1c0781e140ae8e87450a77648fc8c5be1a28e9ab23794e94dc3bff3d5eef956"
+            S_enact="8b14802068f40ca5d508c8cff98cc6a6aadd9cdd06b42eac1f9968402397e377"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="747f4717b2b66bd323b3e52869106a8a60cfa1a285f4e92d429ebb85a2228b03"
+            S_loader="d8423337e403c7178c8e3aac1331fe32a88113d68388c167f3ed822bce885028"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b91a6fba38dae1aa0d3fc9ee0b87d029e303c00467e3b47ef3d426856af44b34"
+            S_enact="69d559ec7c2860f060cc071a651f40c7f03fa7830689181a19f4b8efb332b5b7"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7f9a6bd9b0621e249783d900a63b91b109b72b8b46aa57058c8fa79f35a07691"
+            S_loader="7639da42920f85a3c3b20378a02acfe0192dc3dbfe648a72afc44ed9a8ca4330"
             ;;
         esac
-        tag="enact-bin-592e70b24f841d57-cb-9c566929b171"
+        tag="enact-bin-8a07bb9856816a66-cb-9c566929b171"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -782,9 +785,10 @@ jobs:
       run: |-
         export ENACT_HISTORY_DIR="$RUNNER_TEMP/enact-history"
         printf 'ENACT_HISTORY_DIR=%s\n' "$ENACT_HISTORY_DIR" >> "$GITHUB_ENV"
-        enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --output "$ENACT_HISTORY_DIR" --component "$ENACT_HISTORY_COMPONENT" --plan "$ENACT_PLAN_FILE" --task-id "$ENACT_TASK_ID"
+        enact ci history import --input "$RUNNER_TEMP/enact-history-input/snapshot.json" --manifest "$RUNNER_TEMP/enact-history-input/snapshot.manifest.json" --expected-manifest-sha256 "$ENACT_HISTORY_MANIFEST_SHA256" --output "$ENACT_HISTORY_DIR" --component "$ENACT_HISTORY_COMPONENT" --plan "$ENACT_PLAN_FILE" --task-id "$ENACT_TASK_ID"
       env:
         ENACT_HISTORY_COMPONENT: ${{ steps.plan.outputs.component }}
+        ENACT_HISTORY_MANIFEST_SHA256: ${{ inputs.history_manifest_sha256 }}
         ENACT_PLAN_FILE: ${{ runner.temp }}/enact-plan/enact-plan.json
         ENACT_TASK_ID: ${{ matrix.task_id }}
     - name: Cache history Handoff on the Receiving Host
@@ -833,6 +837,15 @@ jobs:
       env:
         ENACT_HANDOFF_ARTIFACT: enact-reach-map
         GH_TOKEN: ${{ github.token }}
+    - name: restore Host Cache [frontend_tsbuildinfo]
+      id: host_cache_frontend_tsbuildinfo
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',frontend_tsbuildinfo,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      run: enact ci host-cache restore
+      env:
+        ENACT_CACHE_OUTCOMES_FILE: ${{ runner.temp }}/enact-cache-outcomes.jsonl
+        ENACT_HOST_CACHE_KEY: frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}
+        ENACT_HOST_CACHE_PATHS: .enact/state/frontend-tsbuildinfo
     - name: restore Host Cache [node_build]
       id: host_cache_node_build
       if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -877,6 +890,17 @@ jobs:
           restore-keys: |-
             ${{ runner.os }}-${{ runner.arch }}-node-v4-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'pnpm-workspace.yaml') }}
             ${{ runner.os }}-${{ runner.arch }}-node-v4-
+      - name: Restore Cache [frontend_tsbuildinfo]
+        id: cache_frontend_tsbuildinfo
+        if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',frontend_tsbuildinfo,') && steps.host_cache_frontend_tsbuildinfo.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          key: frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}-${{ github.sha }}
+          path: .enact/state/frontend-tsbuildinfo
+          restore-keys: |-
+            frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}-
+            frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore Cache [node_build]
         id: cache_node_build
         if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',node_build,') && steps.host_cache_node_build.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1420,6 +1444,14 @@ jobs:
         name: enact-no-delta-a${{ github.run_attempt }}-${{ matrix.task_id }}
         path: ${{ runner.temp }}/enact-no-delta.json
         retention-days: "1"
+    - name: save Host Cache [frontend_tsbuildinfo]
+      id: save_host_cache_frontend_tsbuildinfo
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',frontend_tsbuildinfo,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      run: enact ci host-cache save --optional
+      env:
+        ENACT_HOST_CACHE_KEY: frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}
+        ENACT_HOST_CACHE_PATHS: .enact/state/frontend-tsbuildinfo
     - name: save Host Cache [node_build]
       id: save_host_cache_node_build
       if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1462,6 +1494,13 @@ jobs:
           /tmp/.cache/uv
           /tmp/.cache/pip
     - parallel:
+      - name: Save Cache [frontend_tsbuildinfo]
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',frontend_tsbuildinfo,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_frontend_tsbuildinfo.outputs.hit != 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_frontend_tsbuildinfo.outputs.cache-matched-key, format('frontend_tsbuildinfo-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.cache_frontend_tsbuildinfo.outputs.cache-primary-key }}
+          path: .enact/state/frontend-tsbuildinfo
       - name: Save Cache [node_build]
         if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.cache_node_build.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
         continue-on-error: true
@@ -1555,6 +1594,7 @@ jobs:
       env:
         ENACT_ADVISORY_JOB_ID: ${{ job.check_run_id }}
         ENACT_ADVISORY_STEPS: |-
+          save_host_cache_frontend_tsbuildinfo|save Host Cache [frontend_tsbuildinfo]|${{ steps.save_host_cache_frontend_tsbuildinfo.outcome }}||
           save_host_cache_node_build|save Host Cache [node_build]|${{ steps.save_host_cache_node_build.outcome }}||
           save_host_cache_vitest_transforms|save Host Cache [vitest_transforms]|${{ steps.save_host_cache_vitest_transforms.outcome }}||
           outputs-host-save|Save Built Outputs to the Host Cache|${{ steps.outputs-host-save.outcome }}||

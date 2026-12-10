@@ -49,7 +49,11 @@ else
   pkg_dir="${ABS_PKG_DIR#"$REPO_ROOT"/}"
   PKG_SLUG="${pkg_dir//\//__}"
 fi
-CACHE_BASE="$REPO_ROOT/.turbo/tsbuildinfo/$PKG_SLUG"
+if [ "$pkg_name" = "n8n-editor-ui" ]; then
+  CACHE_BASE="$REPO_ROOT/.enact/state/frontend-tsbuildinfo"
+else
+  CACHE_BASE="$REPO_ROOT/.turbo/tsbuildinfo/$PKG_SLUG"
+fi
 
 copy_tsbuildinfo() {
   local src_dir="$1"
@@ -63,7 +67,17 @@ copy_tsbuildinfo() {
   cp -p "${files[@]}" "$dst_dir/"
 }
 
-"$SCRIPT_DIR/build-workspace-deps.sh" "${pkg_name}^..."
+if [ "$pkg_name" = "n8n-editor-ui" ]; then
+  "$SCRIPT_DIR/build-workspace-deps.sh" \
+    'n8n-workflow...' \
+    '@n8n/errors...' \
+    '@n8n/permissions...' \
+    '@n8n/codemirror-lang...' \
+    '@n8n/codemirror-lang-html...' \
+    '@n8n/codemirror-lang-sql...'
+else
+  "$SCRIPT_DIR/build-workspace-deps.sh" "${pkg_name}^..."
+fi
 
 copy_tsbuildinfo "$CACHE_BASE/dot-turbo" "$ABS_PKG_DIR/.turbo"
 copy_tsbuildinfo "$CACHE_BASE/dist" "$ABS_PKG_DIR/dist"

@@ -235,6 +235,29 @@ pipeline: schema.#Pipeline & {
 	caches: {
 		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "unit", "integration", "migrate", "migrate_sqlite"]}}
 		node_build:        {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
+		frontend_tsbuildinfo: {
+			paths:    [".enact/state/frontend-tsbuildinfo"]
+			key:      [
+				"package.json",
+				"pnpm-lock.yaml",
+				"enve.lock",
+				"helpers/typecheck-runner.sh",
+				"packages/frontend/editor-ui/tsconfig.json",
+				"packages/@n8n/typescript-config/tsconfig.frontend.json",
+				"packages/@n8n/typescript-config/tsconfig.common.json",
+			]
+			scope:    "shared"
+			host:     true
+			optional: true
+			refresh:  "rolling"
+			used_by:  {components: ["frontend"], jobs: ["typecheck"]}
+			seed: {
+				command:  "env NODE_OPTIONS=--max-old-space-size=10240 helpers/typecheck-runner.sh packages/frontend/editor-ui n8n-editor-ui"
+				worker:   "github"
+				install:  ["node"]
+				schedule: "0 3 * * 0"
+			}
+		}
 	}
 
 	components: {
@@ -362,8 +385,8 @@ pipeline: schema.#Pipeline & {
 			record_resources: {cpus: 4.0, memory_mb: 6144}
 			jobs: {
 				lint: {
-					resources: {cpus: 2.0, memory_mb: 5632}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+					resources: {cpus: 2.0, memory_mb: 3584}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
 				}
 				typecheck: {
 					worker:    "github"

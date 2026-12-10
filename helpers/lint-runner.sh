@@ -59,6 +59,20 @@ else
 fi
 
 build_lint_deps() {
+  if [ "$pkg_name" = "n8n-editor-ui" ]; then
+    local filters=(
+      'n8n-workflow...'
+      '@n8n/errors...'
+      '@n8n/permissions...'
+      '@n8n/codemirror-lang...'
+      '@n8n/codemirror-lang-html...'
+      '@n8n/codemirror-lang-sql...'
+      '@n8n/oxlint-config...'
+    )
+    [ "$run_styles" -eq 1 ] && filters+=('@n8n/stylelint-config')
+    "$SCRIPT_DIR/build-workspace-deps.sh" "${filters[@]}"
+    return
+  fi
   local dep_filter="${pkg_name}^..."
   [ "$pkg_name" = "n8n-nodes-base" ] && dep_filter="n8n-nodes-base..."
   local extra=(@n8n/eslint-config @n8n/oxlint-config)
@@ -109,7 +123,7 @@ for raw in "$@"; do
       ;;
   esac
   case "$base" in
-    tsconfig*.json | *eslint* | *oxlint* | *stylelint* | *prettier* | biome*)
+    tsconfig*.json | *eslint* | *oxlint* | *stylelint* | *prettier* | biome* | *vize*)
       whole_pkg=1
       break
       ;;
@@ -132,6 +146,7 @@ fi
 
 plan_output="$(node - "$ABS_PKG_DIR/package.json" "$run_styles" "$run_format" "${rel_files[@]}" <<'NODE'
 const fs = require('node:fs');
+const path = require('node:path');
 const [pkgPath, runStylesArg, runFormatArg, ...files] = process.argv.slice(2);
 const runStyles = runStylesArg === '1';
 const runFormat = runFormatArg === '1';
@@ -142,6 +157,7 @@ const fmt = scripts['format:check'] || '';
 const styles = scripts['lint:styles'] || '';
 
 const CODE_RE = /\.(?:[cm]?[jt]sx?|vue)$/;
+const VUE_RE = /\.vue$/;
 const STYLE_RE = /\.(?:scss|sass|vue)$/;
 
 function cleanScope(tok) {
@@ -189,6 +205,11 @@ const prettier = runFormat ? extractToolScopes(fmt, 'prettier', null) : { found:
 const oxlintFiles = !specialWholeLint && oxlint.found
   ? files.filter((f) => CODE_RE.test(f) && inScopes(f, oxlint.scopes))
   : [];
+const vizeFiles = !specialWholeLint &&
+  lint.includes('vize lint') &&
+  fs.existsSync(path.join(path.dirname(pkgPath), 'vize-lint.config.mjs'))
+  ? files.filter((f) => f.startsWith('src/') && VUE_RE.test(f))
+  : [];
 const eslintFiles = !specialWholeLint && eslint.found
   ? files.filter((f) => CODE_RE.test(f) && inScopes(f, eslint.scopes))
   : [];
@@ -209,6 +230,7 @@ const result = {
   eslintQuiet: eslint.tokens.includes('--quiet'),
   nodesBaseValidate,
   oxlintFiles,
+  vizeFiles,
   eslintFiles,
   styleFiles,
   biomeFiles,
@@ -227,6 +249,7 @@ console.log(`oxlint_type_aware=${p.oxlintTypeAware ? 1 : 0}`);
 console.log(`eslint_quiet=${p.eslintQuiet ? 1 : 0}`);
 console.log(`nodes_base_validate=${p.nodesBaseValidate ? 1 : 0}`);
 console.log(arr("oxlint_files", p.oxlintFiles));
+console.log(arr("vize_files", p.vizeFiles));
 console.log(arr("eslint_files", p.eslintFiles));
 console.log(arr("style_files", p.styleFiles));
 console.log(arr("biome_files", p.biomeFiles));
@@ -234,7 +257,7 @@ console.log(arr("prettier_files", p.prettierFiles));
 ' "$plan_output")"
 
 need_code_deps=0
-if [ "$special_whole_lint" -eq 1 ] || [ "${#oxlint_files[@]}" -gt 0 ] || [ "${#eslint_files[@]}" -gt 0 ] || [ "$nodes_base_validate" -eq 1 ]; then
+if [ "$special_whole_lint" -eq 1 ] || [ "${#oxlint_files[@]}" -gt 0 ] || [ "${#vize_files[@]}" -gt 0 ] || [ "${#eslint_files[@]}" -gt 0 ] || [ "$nodes_base_validate" -eq 1 ]; then
   need_code_deps=1
 fi
 
@@ -257,6 +280,10 @@ else
     oxlint_args=(--quiet --no-error-on-unmatched-pattern)
     [ "$oxlint_type_aware" -eq 1 ] && oxlint_args+=(--type-aware)
     "$oxlint_bin" "${oxlint_args[@]}" "${oxlint_files[@]}"
+  fi
+  if [ "${#vize_files[@]}" -gt 0 ]; then
+    vize_bin="$(local_bin vize)"
+    "$vize_bin" lint -c vize-lint.config.mjs "${vize_files[@]}"
   fi
   if [ "${#eslint_files[@]}" -gt 0 ]; then
     eslint_bin="$(local_bin eslint)"

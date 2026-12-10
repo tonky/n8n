@@ -25,6 +25,294 @@ env:
   UV_CACHE_DIR: /tmp/.cache/uv
   XDG_CACHE_HOME: /tmp/.cache
 jobs:
+  warm-cache-frontend_tsbuildinfo:
+    name: Warm Cache [frontend_tsbuildinfo]
+    permissions:
+      actions: write
+      contents: read
+    needs:
+    - warm-hosted-caches
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && (github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    concurrency:
+      group: warm-cache-frontend_tsbuildinfo
+      cancel-in-progress: false
+    steps:
+    - name: Select Warm Target
+      id: warm_select
+      run: |-
+        set -eu
+        zero_sha="0000000000000000000000000000000000000000"
+        full_warm=0
+        if [ "${ENACT_EVENT_NAME:-}" != "push" ]; then
+          full_warm=1
+        elif [ -z "${ENACT_PUSH_BEFORE:-}" ] || [ "${ENACT_PUSH_BEFORE:-}" = "$zero_sha" ] || [ -z "${ENACT_PUSH_SHA:-}" ]; then
+          full_warm=1
+        fi
+        files_tmp=$(mktemp)
+        trap 'rm -f "$files_tmp"' EXIT
+        if [ "$full_warm" = "0" ]; then
+          if [ -n "${ENACT_CHANGED_FILES_FILE:-}" ] && [ -f "$ENACT_CHANGED_FILES_FILE" ]; then
+            cat "$ENACT_CHANGED_FILES_FILE" > "$files_tmp"
+          elif command -v gh >/dev/null 2>&1 && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+            if raw_json=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${ENACT_PUSH_BEFORE}...${ENACT_PUSH_SHA}" 2>/dev/null); then
+              count=$(printf '%s' "$raw_json" | jq -r '.files | length' 2>/dev/null || echo 300)
+              if [ "${count:-300}" -ge 300 ]; then
+                full_warm=1
+              else
+                printf '%s' "$raw_json" | jq -r '.files[] | .filename, (.previous_filename // empty)' > "$files_tmp" 2>/dev/null || full_warm=1
+              fi
+            else
+              full_warm=1
+            fi
+          else
+            full_warm=1
+          fi
+        fi
+        needed=false
+        if [ "$full_warm" = "1" ] || [ -z "${ENACT_WARM_RULES:-}" ]; then
+          needed=true
+        else
+          needed=$(awk '
+            BEGIN {
+              n = split(ENVIRON["ENACT_WARM_RULES"], raw, "\n")
+              for (i = 1; i <= n; i++) {
+                if (raw[i] == "") continue
+                kind[i] = substr(raw[i], 1, 1)
+                re[i] = substr(raw[i], 2)
+              }
+              hit = 0
+            }
+            {
+              if ($0 == "") next
+              matched = 0
+              for (i = 1; i <= n; i++) {
+                if (kind[i] == "") continue
+                if ($0 ~ re[i]) {
+                  matched = (kind[i] == "+") ? 1 : 0
+                }
+              }
+              if (matched) {
+                hit = 1
+                exit 0
+              }
+            }
+            END { print hit ? "true" : "false" }
+          ' "$files_tmp")
+        fi
+        echo "needed=$needed" >> "$GITHUB_OUTPUT"
+        echo "Custom warm selection (event=${ENACT_EVENT_NAME:-}, full=$full_warm): needed=$needed"
+      env:
+        ENACT_EVENT_NAME: ${{ github.event_name }}
+        ENACT_PUSH_BEFORE: ${{ github.event.before }}
+        ENACT_PUSH_SHA: ${{ github.sha }}
+        ENACT_WARM_RULES: |-
+          +^package\.json$
+          +^pnpm-lock\.yaml$
+          +^enve\.lock$
+          +^helpers/typecheck-runner\.sh$
+          +^packages/frontend/editor-ui/tsconfig\.json$
+          +^packages/@n8n/typescript-config/tsconfig\.frontend\.json$
+          +^packages/@n8n/typescript-config/tsconfig\.common\.json$
+        GH_TOKEN: ${{ github.token }}
+    - name: Probe Runner Caches
+      id: runner_caches
+      if: ${{ steps.warm_select.outputs.needed == 'true' }}
+      run: |
+        set -euo pipefail
+        host="${ENACT_HOST_CACHE:-}"
+        if [ -n "$host" ] && ! { [ -d "$host/repo" ] && [ -w "$host/repo" ]; }; then
+            echo "::warning::ENACT_HOST_CACHE=$host has no writable repo/ directory; using GitHub's cache"
+            host=""
+        fi
+        if [ -n "$host" ]; then
+            mkdir -p "$host/repo/git" "$host/repo/outputs"
+            echo "ENACT_GIT_MIRROR=$host/repo/git/${GITHUB_REPOSITORY##*/}.git" >> "$GITHUB_ENV"
+            echo "ENACT_OUTPUTS_CACHE=$host/repo/outputs" >> "$GITHUB_ENV"
+        fi
+        echo "ENACT_HOST_CACHE=$host" >> "$GITHUB_ENV"
+        printf 'host=%s\n' "$host" >> "$GITHUB_OUTPUT"
+        printf 'Host cache: %s\n' "${host:-none}"
+    - name: Checkout
+      if: ${{ steps.warm_select.outputs.needed == 'true' }}
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: "1"
+        fetch-tags: "false"
+        lfs: "false"
+        show-progress: "false"
+        submodules: "false"
+    - name: Restore Cache [frontend_tsbuildinfo]
+      id: cache_frontend_tsbuildinfo
+      if: ${{ steps.warm_select.outputs.needed == 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        key: frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}-${{ github.sha }}
+        path: .enact/state/frontend-tsbuildinfo
+        restore-keys: |-
+          frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh', 'packages/frontend/editor-ui/tsconfig.json', 'packages/@n8n/typescript-config/tsconfig.frontend.json', 'packages/@n8n/typescript-config/tsconfig.common.json') }}-
+          frontend_tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-
+    - name: Fetch enact & enve
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      timeout-minutes: 5
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          aarch64|arm64)
+            P=linux-aarch64
+            S_enact="8b14802068f40ca5d508c8cff98cc6a6aadd9cdd06b42eac1f9968402397e377"
+            S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
+            S_loader="d8423337e403c7178c8e3aac1331fe32a88113d68388c167f3ed822bce885028"
+            ;;
+          *)
+            P=linux-x86_64
+            S_enact="69d559ec7c2860f060cc071a651f40c7f03fa7830689181a19f4b8efb332b5b7"
+            S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
+            S_loader="7639da42920f85a3c3b20378a02acfe0192dc3dbfe648a72afc44ed9a8ca4330"
+            ;;
+        esac
+        tag="enact-bin-8a07bb9856816a66-cb-9c566929b171"
+        base="https://github.com/tonky/n8n/releases/download/$tag"
+        dest="${ENACT_BINARIES_DIR:?}/$P"
+        mkdir -p "$dest"
+        verify_bins() {
+          local d="$1"
+          printf '%s  %s
+        %s  %s
+        %s  %s
+        ' "$S_enact" "$d/enact" "$S_enve" "$d/enve" "$S_loader" "$d/enact-ebpf-loader" | sha256sum -c --quiet -
+        }
+        if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
+          cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
+          mkdir -p "$cdir"
+          (
+            flock -x 9
+            if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
+              rm -f "$cdir/.complete"
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$cdir/enact.tmp" & _enact_fetch_p1=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$cdir/enve.tmp" & _enact_fetch_p2=$!
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$cdir/enact-ebpf-loader.tmp" & _enact_fetch_p3=$!
+              _enact_fetch_rc=0
+              wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+              wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+              [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+              chmod +x "$cdir/enact.tmp" "$cdir/enve.tmp" "$cdir/enact-ebpf-loader.tmp"
+              mv -f "$cdir/enact.tmp"             "$cdir/enact"
+              mv -f "$cdir/enve.tmp"              "$cdir/enve"
+              mv -f "$cdir/enact-ebpf-loader.tmp" "$cdir/enact-ebpf-loader"
+              verify_bins "$cdir"
+              touch "$cdir/.complete"
+            fi
+          ) 9>"$cdir/.lock"
+          cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
+        else
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-$P"             -o "$dest/enact" & _enact_fetch_p1=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enve-$P"              -o "$dest/enve" & _enact_fetch_p2=$!
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/enact-ebpf-loader-$P" -o "$dest/enact-ebpf-loader" & _enact_fetch_p3=$!
+          _enact_fetch_rc=0
+          wait "$_enact_fetch_p1" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p2" || _enact_fetch_rc=$?
+          wait "$_enact_fetch_p3" || _enact_fetch_rc=$?
+          [ "$_enact_fetch_rc" -eq 0 ] || exit "$_enact_fetch_rc"
+          chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
+        fi
+        verify_bins "$dest"
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
+    - name: Install committed enact & enve builds
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      run: |
+        P="$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$/macos/')-$(uname -m | sed 's/^arm64$/aarch64/')"
+        if [ -n "${ENACT_BINARIES_DIR:-}" ]; then
+          E="$ENACT_BINARIES_DIR/$P/enact"
+          [ -f "$E" ] || E="$ENACT_BINARIES_DIR/enact"
+          [ -f "$E" ] || { echo "::error title=No fetched enact for $P::expected enact in $ENACT_BINARIES_DIR/$P/enact or $ENACT_BINARIES_DIR/enact"; exit 1; }
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No fetched enact for $P::$E does not run on this $P runner"; exit 1; }
+          "$E" ci install-binaries --dir "$ENACT_BINARIES_DIR"
+        else
+          E="${GITHUB_WORKSPACE:-$PWD}/bin/$P/enact"
+          [ -f "$E" ] || E="${GITHUB_WORKSPACE:-$PWD}/bin/enact"
+          [ -f "$E" ] || E="$(command -v enact || echo "$HOME/.cargo/bin/enact")"
+          chmod +x "$E" 2>/dev/null || true
+          "$E" --version >/dev/null 2>&1 || { echo "::error title=No enact for $P::$E does not run on this $P runner; commit its build as bin/$P/enact"; exit 1; }
+          "$E" ci install-binaries
+        fi
+      env:
+        ENACT_BINARIES_DIR: ${{ runner.temp }}/enact-bin
+    - name: Ensure enve & enact CLI on PATH
+      id: setup-runner
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      run: enact ci setup-runner
+    - name: Pull Dependencies via enve
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      run: enact ci deps pull --remote signed
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID || env.R2_READ_ACCESS_KEY_ID }}
+        AWS_REGION: auto
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY || env.R2_READ_SECRET_ACCESS_KEY }}
+        ENACT_ENVIRONMENT_DIRS: "[]"
+        ENACT_ENVIRONMENT_FILES: "[\".enact/environments/browser/enve.cue\",\".enact/environments/checks/enve.cue\",\"enve.cue\"]"
+        ENACT_JOB_SERVICES: kafka,mysql,postgres,proxy,redis
+        ENACT_PREPARE_ENVIRONMENT_FILES: "[\".enact/environments/checks/enve.cue\"]"
+        ENACT_R2_BUCKET: ${{ secrets.R2_BUCKET || env.R2_BUCKET }}
+        ENVE_CACHE_CONCURRENCY: "16"
+    - name: Check enve Stores into the Host Cache
+      if: ${{ steps.runner_caches.outputs.host != '' && steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      run: enact ci check-store
+    - name: Restore Node dependency cache
+      id: node_l1_cache
+      if: ${{ steps.runner_caches.outputs.host == '' && steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        key: ${{ runner.os }}-${{ runner.arch }}-node-v4-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'pnpm-workspace.yaml') }}
+        path: |-
+          .enact/state/pnpm-store
+          .enact/state/pnpm-cache
+          node_modules/.cache
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-node-v4-
+    - name: Install Project Dependencies
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' && hashFiles('package.json') != '' }}
+      run: enact ci deps install node --manager pnpm
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        ENACT_ENVIRONMENT_FILE: .enact/environments/checks/enve.cue
+        GITHUB_TOKEN: ""
+        npm_config_build_from_source: "false"
+    - name: Seed Cache [frontend_tsbuildinfo]
+      id: seed_cache_frontend_tsbuildinfo
+      if: ${{ steps.warm_select.outputs.needed == 'true' && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true' }}
+      run: |-
+        RUN_PREFIX=""
+        ENACT_ENV_FILE=${ENACT_ENVIRONMENT_FILE:-enve.cue}
+        ENACT_LOCK_FILE="${ENACT_ENV_FILE%enve.cue}enve.lock"
+        if [ -n "${ENACT_ENVIRONMENT_FILE:-}" ] && [ ! -f "$ENACT_ENV_FILE" ]; then
+          echo "::error::Declared ENACT_ENVIRONMENT_FILE '$ENACT_ENV_FILE' not found" >&2
+          exit 1
+        fi
+        if [ -f "$ENACT_ENV_FILE" ]; then
+          if ! command -v enve >/dev/null 2>&1; then
+            echo "::error::enve binary not found on PATH for $ENACT_ENV_FILE" >&2
+            exit 1
+          fi
+          if [ ! -f "$ENACT_LOCK_FILE" ]; then
+            echo "::error::Missing $ENACT_LOCK_FILE for $ENACT_ENV_FILE; run 'enve lock' before CI" >&2
+            exit 1
+          fi
+          RUN_PREFIX="enve run --locked -f $ENACT_ENV_FILE -- "
+        fi
+        $RUN_PREFIX env NODE_OPTIONS=--max-old-space-size=10240 helpers/typecheck-runner.sh packages/frontend/editor-ui n8n-editor-ui
+    - name: Save Cache [frontend_tsbuildinfo]
+      if: (steps.seed_cache_frontend_tsbuildinfo.outcome == 'success') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.cache_frontend_tsbuildinfo.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v6
+      with:
+        key: ${{ steps.cache_frontend_tsbuildinfo.outputs.cache-primary-key }}
+        path: .enact/state/frontend-tsbuildinfo
   warm-hosted-caches:
     name: Warm Hosted L1 Caches
     permissions:
@@ -824,18 +1112,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="a1c0781e140ae8e87450a77648fc8c5be1a28e9ab23794e94dc3bff3d5eef956"
+            S_enact="8b14802068f40ca5d508c8cff98cc6a6aadd9cdd06b42eac1f9968402397e377"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="747f4717b2b66bd323b3e52869106a8a60cfa1a285f4e92d429ebb85a2228b03"
+            S_loader="d8423337e403c7178c8e3aac1331fe32a88113d68388c167f3ed822bce885028"
             ;;
           *)
             P=linux-x86_64
-            S_enact="b91a6fba38dae1aa0d3fc9ee0b87d029e303c00467e3b47ef3d426856af44b34"
+            S_enact="69d559ec7c2860f060cc071a651f40c7f03fa7830689181a19f4b8efb332b5b7"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7f9a6bd9b0621e249783d900a63b91b109b72b8b46aa57058c8fa79f35a07691"
+            S_loader="7639da42920f85a3c3b20378a02acfe0192dc3dbfe648a72afc44ed9a8ca4330"
             ;;
         esac
-        tag="enact-bin-592e70b24f841d57-cb-9c566929b171"
+        tag="enact-bin-8a07bb9856816a66-cb-9c566929b171"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
