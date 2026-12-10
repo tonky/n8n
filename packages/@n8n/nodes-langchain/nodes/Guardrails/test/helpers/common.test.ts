@@ -58,6 +58,13 @@ describe('common helper', () => {
 			expect(result).toEqual(['apple']);
 		});
 
+		it('should handle trailing commas with whitespace', () => {
+			const input = 'apple, banana, ';
+			const result = splitByComma(input);
+
+			expect(result).toEqual(['apple', 'banana']);
+		});
+
 		it('should handle strings with special characters', () => {
 			const input = 'test@example.com, user-name, value_with_underscore';
 			const result = splitByComma(input);
