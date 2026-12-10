@@ -454,6 +454,12 @@ pipeline: schema.#Pipeline & {
 			workspace_scope: include: [P.dir, "packages/frontend/@n8n/stores/src/shims.d.ts"]
 		}
 
+		"@n8n/frontend-module-roles": {
+			resources:        {cpus: 2.0, memory_mb: 4096}
+			record_resources: {cpus: 2.0, memory_mb: 4096}
+			jobs: test: tasks: [{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+		}
+
 		"@n8n/n8n-node-codegen": {
 			jobs: test: tasks: [
 				{name: "Bundle OpenAPI Spec", command: "pnpm --filter @n8n/n8n-node-codegen bundle-spec", env: NODE_OPTIONS: "--max-old-space-size=2048"},
