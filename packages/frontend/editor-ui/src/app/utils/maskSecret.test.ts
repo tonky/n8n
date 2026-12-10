@@ -21,3 +21,5 @@ describe('maskSecretParts', () => {
 		expect(maskSecretParts('n8n_scim_', 'xzQn')).toBe('n8n_scim_••••••••xzQn');
 	});
 });
+
+// canary comment for frontend_tsbuildinfo proof
