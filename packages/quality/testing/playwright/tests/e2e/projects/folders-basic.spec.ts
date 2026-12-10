@@ -176,3 +176,5 @@ test.describe(
 		});
 	},
 );
+
+// proof(320-sol): verify arch_independent playwright:build elision at Detect
