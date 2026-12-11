@@ -11,3 +11,5 @@ describe('AllowAllAdmittance', () => {
 		expect(decision).toEqual({ accept: true });
 	});
 });
+
+// canary: verify @n8n/engine:test without Postgres service (788532a)
