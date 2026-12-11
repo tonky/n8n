@@ -7,6 +7,7 @@ from unittest.mock import patch
 from src.env import read_env, read_int_env, read_bool_env, read_str_env, read_float_env
 
 
+# Canary leaf edit (281-sol): verify packed lint+typecheck job
 class TestReadEnv:
     def test_returns_direct_env_var_when_exists(self):
         with patch.dict(os.environ, {"TEST_VAR": "direct_value"}):
