@@ -152,3 +152,5 @@ describe('FocusSidebarTabs', () => {
 		expect(emitted('update:modelValue')).toEqual([['focus'], ['setup']]);
 	});
 });
+
+// canary: narrow 1-file canary for frontend
