@@ -615,3 +615,5 @@ describe('Credentials Validation', () => {
 		});
 	});
 });
+
+// canary: narrow 1-file canary for cli
