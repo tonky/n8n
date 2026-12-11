@@ -7,6 +7,7 @@ import {
 	buildProxyHeaders,
 } from '../constants/proxy-feature';
 
+// Canary leaf-test containment check for @n8n/api-types (packages/@n8n/api-types)
 describe('buildProxyHeaders', () => {
 	it('should build both header fields for every registered feature', () => {
 		for (const feature of N8N_PROXY_FEATURES) {
