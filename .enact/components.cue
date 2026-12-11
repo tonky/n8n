@@ -584,26 +584,24 @@ pipeline: schema.#Pipeline & {
 			recorder: "trace"
 			jobs: {
 				lint: {
-					name:      "Lint"
+					name:      "Lint & Typecheck"
 					direct:    true
 					services:  false
 					resources: {cpus: 1, memory_mb: 1024}
-					tasks: [{
-						command:   "uv run --frozen --all-extras --group dev ruff format --check && uv run --frozen --all-extras --group dev ruff check"
-						env: UV_LINK_MODE: "copy"
-						unset_env: ["NODE_OPTIONS"]
-					}]
-				}
-				typecheck: {
-					name:      "Typecheck"
-					direct:    true
-					services:  false
-					resources: {cpus: 1, memory_mb: 1024}
-					tasks: [{
-						command:   "uv run --frozen --all-extras --group dev ty check src/"
-						env: UV_LINK_MODE: "copy"
-						unset_env: ["NODE_OPTIONS"]
-					}]
+					tasks: [
+						{
+							name:      "Ruff format & lint"
+							command:   "uv run --frozen --all-extras --group dev ruff format --check && uv run --frozen --all-extras --group dev ruff check"
+							env: UV_LINK_MODE: "copy"
+							unset_env: ["NODE_OPTIONS"]
+						},
+						{
+							name:      "Typecheck (ty)"
+							command:   "uv run --frozen --all-extras --group dev ty check src/"
+							env: UV_LINK_MODE: "copy"
+							unset_env: ["NODE_OPTIONS"]
+						},
+					]
 				}
 				test: {
 					name:             "Test"

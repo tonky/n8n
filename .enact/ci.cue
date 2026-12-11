@@ -45,7 +45,7 @@ _testStage: {
 	select: list.Concat([
 		[J.schema_check, J.test, J.unit, J.migrate, J.migrate_sqlite, J.integration, J.dev_server_smoke],
 		[for name, _ in _matrixLint {component: name, job: J.lint}],
-		[for name, _ in _matrixTypecheck if name != "workspace-lint" {component: name, job: J.typecheck}],
+		[for name, _ in _matrixTypecheck if name != "workspace-lint" && name != "@n8n/task-runner-python" {component: name, job: J.typecheck}],
 	])
 	fail_fast: false
 	services:  "on_demand"
