@@ -12,6 +12,7 @@ const poolOptions = (dataSource: ReturnType<typeof createDataSource>) => {
 	return { poolSize, connectTimeoutMS };
 };
 
+// Leaf canary for @n8n/engine
 describe('createDataSource', () => {
 	it('sets the pool size and the connection timeout on the options', () => {
 		const dataSource = createDataSource(url, { poolSize: 25, connectTimeoutMS: 5000 });
