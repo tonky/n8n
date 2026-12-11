@@ -2,6 +2,7 @@ import type { INode, IWorkflowIssues } from 'n8n-workflow';
 
 import { WorkflowHasIssuesError } from '../workflow-has-issues.error';
 
+// Canary leaf-test containment check for @n8n/core (packages/core)
 describe('WorkflowHasIssuesError', () => {
 	it('formats a single node with multiple issues as bulleted lines', () => {
 		const issues: IWorkflowIssues = {
