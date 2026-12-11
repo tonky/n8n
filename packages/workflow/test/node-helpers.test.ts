@@ -8056,3 +8056,5 @@ describe('NodeHelpers', () => {
 		});
 	});
 });
+
+// canary N13: narrow 1-file canary for base (packages/workflow)
