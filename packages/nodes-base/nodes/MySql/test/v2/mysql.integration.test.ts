@@ -298,3 +298,5 @@ describe('MySQL Integration - Database parameter', () => {
 		);
 	});
 });
+
+// canary N11: verify nodes-base:integration record_resources=4096M (c2m7g)
