@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
     - enact
+    - opt/components
     types:
     - opened
     - synchronize
@@ -447,7 +448,7 @@ jobs:
           packages/@n8n/eslint-plugin-community-nodes
           packages/@n8n/module-cli
           packages/@n8n/typescript-config
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Checkout Repository (sparse)
       id: sparse_checkout
       if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
@@ -625,7 +626,7 @@ jobs:
           packages/@n8n/eslint-plugin-community-nodes
           packages/@n8n/module-cli
           packages/@n8n/typescript-config
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -633,18 +634,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1207,7 +1208,7 @@ jobs:
         filter: blob:none
         sparse-checkout: |-
           .enact
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -1215,18 +1216,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -1616,7 +1617,7 @@ jobs:
         fi
         echo "enact-gate: all required stages passed"
       env:
-        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8\",\"x86_64-linux\":\"sha256:6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675\"}"
+        ENACT_GATE_BINARY_DIGESTS_JSON: "{\"aarch64-linux\":\"sha256:15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1\",\"x86_64-linux\":\"sha256:0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a\"}"
         ENACT_GATE_DETECT_RESULT: ${{ needs.detect.result }}
         ENACT_GATE_EMPTY_PLAN: ${{ needs.detect.outputs.empty_plan }}
         ENACT_GATE_EXPECTED: ${{ needs.detect.outputs.gate_expected }}
@@ -2026,7 +2027,7 @@ jobs:
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           packages/node-dev
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Checkout Repository (sparse)
       id: sparse_checkout
       if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
@@ -2338,7 +2339,7 @@ jobs:
           packages/@n8n/scan-community-package
           packages/frontend/@n8n/storybook
           packages/node-dev
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -2346,18 +2347,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -2536,7 +2537,7 @@ jobs:
             node_build-${{ runner.os }}-${{ runner.arch }}-stage-preflight-
             node_build-${{ runner.os }}-${{ runner.arch }}-
     - name: Record Restored Package Caches
-      if: ${{ (steps.runner_caches.outputs.host == '' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.node_l1_cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact'))) && steps.stage_plan.outputs.stage_has_work == 'true' }}
+      if: ${{ (steps.runner_caches.outputs.host == '' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.node_l1_cache.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components'))) && steps.stage_plan.outputs.stage_has_work == 'true' }}
       continue-on-error: true
       run: enact ci cache-delta record
       env:
@@ -2641,7 +2642,7 @@ jobs:
         fi
     - name: Check Package Caches for New Entries
       id: cache_delta
-      if: ${{ (!cancelled() && steps.runner_caches.outputs.host == '' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.node_l1_cache.outputs.cache-hit != 'true' && env.ENACT_SAVE_EVENT == 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact'))) && steps.stage_plan.outputs.stage_has_work == 'true' }}
+      if: ${{ (!cancelled() && steps.runner_caches.outputs.host == '' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.node_l1_cache.outputs.cache-hit != 'true' && env.ENACT_SAVE_EVENT == 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components'))) && steps.stage_plan.outputs.stage_has_work == 'true' }}
       continue-on-error: true
       run: enact ci cache-delta check
       env:
@@ -2660,14 +2661,14 @@ jobs:
         ENACT_HOST_CACHE_PATHS: .turbo
     - parallel:
       - name: Save Cache [node_build]
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-stage-preflight-{2}-', runner.os, runner.arch, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.cache_node_build.outputs.cache-hit != 'true') && steps.stage_plan.outputs.stage_has_work == 'true' }}
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && steps.host_cache_node_build.outputs.hit != 'true' && steps.cache_node_build.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build.outputs.cache-matched-key, format('node_build-{0}-{1}-stage-preflight-{2}-', runner.os, runner.arch, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components')) && steps.cache_node_build.outputs.cache-hit != 'true') && steps.stage_plan.outputs.stage_has_work == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.cache_node_build.outputs.cache-primary-key }}
           path: .turbo
       - name: Save Node dependency cache
-        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.cache_delta.outputs.node_l1_cache == 'true' && steps.runner_caches.outputs.host == '') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact')) && steps.node_l1_cache.outputs.cache-hit != 'true') && steps.stage_plan.outputs.stage_has_work == 'true' }}
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && steps.stage_plan.outputs.stage_needs_node == 'true' && steps.cache_delta.outputs.node_l1_cache == 'true' && steps.runner_caches.outputs.host == '') && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components')) && steps.node_l1_cache.outputs.cache-hit != 'true') && steps.stage_plan.outputs.stage_has_work == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
@@ -2901,7 +2902,7 @@ jobs:
       env:
         ENACT_GIT_TOKEN: ${{ github.token }}
         ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        ENACT_SPARSE_CONE: .enact/ci.cue
+        ENACT_SPARSE_CONE: .enact/ci_binaries.cue
     - name: Checkout Pinned Binary Bootstrap Inputs
       id: sparse_checkout
       if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
@@ -3053,7 +3054,7 @@ jobs:
         ENACT_FETCH_DEPTH: "1"
         ENACT_GIT_TOKEN: ${{ github.token }}
         ENACT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        ENACT_SPARSE_CONE: .enact/ci.cue
+        ENACT_SPARSE_CONE: .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -3061,18 +3062,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -3399,7 +3400,7 @@ jobs:
           cue.mod
           .github
           bin
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Checkout Repository (sparse)
       id: sparse_checkout
       if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
@@ -3558,7 +3559,7 @@ jobs:
           cue.mod
           .github
           bin
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -3566,18 +3567,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"
@@ -4167,7 +4168,7 @@ jobs:
           helpers/n8n-ready.mjs
           helpers/native-proxy.mjs
           helpers/pw-capability.mjs
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Checkout Repository (sparse)
       id: sparse_checkout
       if: ${{ steps.runner_caches.outputs.host == '' || steps.host_checkout.outcome == 'failure' }}
@@ -4495,7 +4496,7 @@ jobs:
           helpers/n8n-ready.mjs
           helpers/native-proxy.mjs
           helpers/pw-capability.mjs
-          .enact/ci.cue
+          .enact/ci_binaries.cue
     - name: Fetch enact & enve
       timeout-minutes: 5
       run: |
@@ -4503,18 +4504,18 @@ jobs:
         case "$(uname -m)" in
           aarch64|arm64)
             P=linux-aarch64
-            S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
+            S_enact="15480ffc5a14f15b8ab84cbf7614606f2668d3cfe83a8bd6ab49080dbb721da1"
             S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-            S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
+            S_loader="ba17c2d08868bc4256616527682add83da3db340347f3470feb7ebfdcb88a84e"
             ;;
           *)
             P=linux-x86_64
-            S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
+            S_enact="0c36c1293d0bc17775e5154d356fe634796f7ac8faa115e77e66cf30b745fe3a"
             S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-            S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
+            S_loader="6784247a455d1480798371ec1eea8356059b068aa7bf3b70829a9608b9caaaee"
             ;;
         esac
-        tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
+        tag="enact-bin-c2da2eb249e9c948-cb-e21ae1a1dc65"
         base="https://github.com/tonky/n8n/releases/download/$tag"
         dest="${ENACT_BINARIES_DIR:?}/$P"
         mkdir -p "$dest"

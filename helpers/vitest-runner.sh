@@ -77,8 +77,12 @@ effective_mem_mb() {
 
 apply_node_heap_cap() {
   local default_mb=$1 mem_mb=$2 workers=$3
+  local min_heap_mb=${VITEST_MIN_WORKER_HEAP_MB:-0}
   [ "$workers" -ge 1 ] 2>/dev/null || workers=1
   local target_mb=$default_mb
+  if [ "$min_heap_mb" -gt "$target_mb" ] 2>/dev/null; then
+    target_mb=$min_heap_mb
+  fi
   if [ -n "$mem_mb" ] && [ "$mem_mb" -gt 0 ] 2>/dev/null; then
     local usable_mb=$(( mem_mb * 75 / 100 ))
     local per_worker_mb=$(( usable_mb / workers ))
@@ -101,18 +105,32 @@ apply_node_heap_cap() {
   fi
 }
 
+clamp_workers_for_memory() {
+  local workers=$1 mem_mb=$2 min_heap_mb=${VITEST_MIN_WORKER_HEAP_MB:-0}
+  [ "$workers" -ge 1 ] 2>/dev/null || workers=1
+  if [ -n "$mem_mb" ] && [ "$mem_mb" -gt 0 ] 2>/dev/null && [ "$min_heap_mb" -gt 0 ] 2>/dev/null; then
+    local usable_mb=$(( mem_mb * 75 / 100 ))
+    local mem_workers=$(( usable_mb / min_heap_mb ))
+    [ "$mem_workers" -ge 1 ] || mem_workers=1
+    if [ "$mem_workers" -lt "$workers" ]; then
+      workers=$mem_workers
+    fi
+  fi
+  printf '%s\n' "$workers"
+}
+
 EFF_CPUS=$(effective_cpus)
 EFF_MEM_MB=$(effective_mem_mb)
 if [ -n "${ENACT_ATTRIBUTION_FILE:-}" ] || [ -n "${ENACT_FOOTPRINT_DIR:-}" ]; then
   REC_CPUS="$EFF_CPUS"
   [ "$REC_CPUS" -le 2 ] || REC_CPUS=2
-  MAX_WORKERS="${MAX_WORKERS:-$REC_CPUS}"
+  MAX_WORKERS=$(clamp_workers_for_memory "${MAX_WORKERS:-$REC_CPUS}" "$EFF_MEM_MB")
   apply_node_heap_cap 3072 "$EFF_MEM_MB" "$MAX_WORKERS"
 elif [ "${VITEST_MIGRATION:-}" = both ]; then
-  MAX_WORKERS="${MAX_WORKERS:-${ENACT_SHARD_WORKERS:-$EFF_CPUS}}"
+  MAX_WORKERS=$(clamp_workers_for_memory "${MAX_WORKERS:-${ENACT_SHARD_WORKERS:-$EFF_CPUS}}" "$EFF_MEM_MB")
   apply_node_heap_cap 2560 "$EFF_MEM_MB" "$MAX_WORKERS"
 else
-  MAX_WORKERS="${MAX_WORKERS:-${ENACT_SHARD_WORKERS:-$EFF_CPUS}}"
+  MAX_WORKERS=$(clamp_workers_for_memory "${MAX_WORKERS:-${ENACT_SHARD_WORKERS:-$EFF_CPUS}}" "$EFF_MEM_MB")
   apply_node_heap_cap 4096 "$EFF_MEM_MB" "$MAX_WORKERS"
 fi
 
@@ -556,8 +574,40 @@ fi
 # Both kinds run, whichever fails: the exit status is the last failure's. Targets vitest
 # runs no file of failed the run before it started (unrun).
 if [ ${#UNITS[@]} -gt 0 ]; then
-  echo "🎯 [enact] Executing ${#UNITS[@]} unit test target(s)..."
-  N8N_LOG_LEVEL=silent DB_SQLITE_POOL_SIZE=4 DB_TYPE=sqlite run_vitest run "${CACHE_OPTS[@]}" --maxWorkers "$MAX_WORKERS" "${UNITS[@]}" || status=$?
+  NORMAL_UNITS=()
+  HEAVY_UNITS=()
+  if [ -n "${VITEST_HEAVY_SPECS:-}" ]; then
+    for u in "${UNITS[@]}"; do
+      is_heavy=0
+      for spec in $VITEST_HEAVY_SPECS; do
+        if [ "$u" = "$spec" ] || [[ "$u" == *"/$spec" ]]; then
+          is_heavy=1
+          break
+        fi
+      done
+      if [ "$is_heavy" = 1 ]; then
+        HEAVY_UNITS+=("$u")
+      else
+        NORMAL_UNITS+=("$u")
+      fi
+    done
+  else
+    NORMAL_UNITS=("${UNITS[@]}")
+  fi
+  if [ ${#NORMAL_UNITS[@]} -gt 0 ]; then
+    echo "🎯 [enact] Executing ${#NORMAL_UNITS[@]} unit test target(s)..."
+    N8N_LOG_LEVEL=silent DB_SQLITE_POOL_SIZE=4 DB_TYPE=sqlite run_vitest run "${CACHE_OPTS[@]}" --maxWorkers "$MAX_WORKERS" "${NORMAL_UNITS[@]}" || status=$?
+  fi
+  if [ ${#HEAVY_UNITS[@]} -gt 0 ]; then
+    echo "🎯 [enact] Executing ${#HEAVY_UNITS[@]} heavy unit test target(s) with --maxWorkers=1..."
+    (
+      VITEST_MIN_WORKER_HEAP_MB="${VITEST_HEAVY_HEAP_MB:-3584}"
+      # Strip any prior --max-old-space-size so apply_node_heap_cap raises to the 1-worker budget.
+      NODE_OPTIONS="$(printf '%s' "${NODE_OPTIONS:-}" | sed -E 's/(^|[[:space:]])--max-old-space-size=[0-9]+//g')"
+      apply_node_heap_cap 4096 "$EFF_MEM_MB" 1
+      N8N_LOG_LEVEL=silent DB_SQLITE_POOL_SIZE=4 DB_TYPE=sqlite run_vitest run "${CACHE_OPTS[@]}" --maxWorkers 1 "${HEAVY_UNITS[@]}"
+    ) || status=$?
+  fi
 fi
 
 if [ ${#INTEGRATIONS[@]} -gt 0 ]; then

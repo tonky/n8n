@@ -49,6 +49,7 @@ _target_scope: {
 	rules: [
 		if len(#ignore) > 0 {match: #ignore, action: "ignore"},
 		{match: ["docs/generated/**", ".tbls.*.yml", "packages/**/{README,AGENTS,CHANGELOG,LICENSE}*.md"], action: "ignore"},
+		{match: [for _, p in _packages if p.dir != #dir {p.dir + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"}], action: "ignore"},
 		if #dir != "packages/frontend/@n8n/i18n" {match: ["packages/frontend/@n8n/i18n/src/locales/*.json"], action: "ignore"},
 		if len(#runner) > 0 {match: #runner, action: "full_component"},
 		{match: ["packages/**/*.{ts,tsx,mts,cts,js,mjs,cjs,vue,md}", "packages/**/package.json"], engine: "reach"},
@@ -235,7 +236,8 @@ pipeline: schema.#Pipeline & {
 	caches: {
 		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "unit", "integration", "migrate", "migrate_sqlite"]}}
 		node_build:           {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
-		node_build_langchain: {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["@n8n/n8n-nodes-langchain"], jobs: ["lint", "test"]}}
+		node_build_langchain:     {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["@n8n/n8n-nodes-langchain"], jobs: ["lint", "test"]}}
+		node_build_frontend_lint: {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["frontend"], jobs: ["lint"]}}
 		frontend_tsbuildinfo: {
 			paths:    [".enact/state/frontend-tsbuildinfo"]
 			key:      [
@@ -266,11 +268,28 @@ pipeline: schema.#Pipeline & {
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
-				"enve.cue", "enve.lock", "ENACT.md", ".enact/*.cue", ".enact/environments/shared/**", "cue.mod", "bin/**", ".github/CODEOWNERS", ".github/workflows/**",
+				"enve.cue", "enve.lock", "ENACT.md", ".enact/{ci,components,packages}.cue", ".enact/environments/shared/**", "bin/**", ".github/CODEOWNERS",
 				".githooks/**", ".gitignore", ".gitattributes", ".editorconfig",
 			]
 			depends_on:      []
 			workspace_scope: include_dependencies: true
+		}
+
+		// Temporary user-authorized component-optimization phase isolation (093-agy, 094-opus, 095-codex):
+		// binary pins, schema pins, and explicit generated workflows do not invalidate `root` until
+		// AX102 + semantic binary diff land. `ci.cue` and component CUE files remain on `root` via brace glob.
+		"ci-infra": {
+			name: "ci-infra", title: "CI binary pins and generated workflows", root: "."
+			watch_paths: [
+				".enact/ci_binaries.cue",
+				"cue.mod",
+				".github/workflows/enact-ci.yml",
+				".github/workflows/enact-ci-matrix.yml",
+				".github/workflows/enact-warm.yml",
+				".github/workflows/enact-promote.yml",
+				".github/workflows/enact-pr-cleanup.yml",
+			]
+			depends_on: []
 		}
 
 		"js-root": {
@@ -290,7 +309,7 @@ pipeline: schema.#Pipeline & {
 				"scripts/mutation-health/**", "scripts/schema-telemetry/**", "scripts/telemetry/**",
 				"helpers/vitest-runner.sh", "helpers/lint-runner.sh", "helpers/typecheck-runner.sh",
 				"helpers/repair-node-modules.sh", "helpers/pnpm-store.sh",
-				"helpers/build-workspace-deps.sh", "helpers/schema-docs-postgres.mjs", "helpers/trace/**",
+				"helpers/build-workspace-deps.sh", "helpers/check-cross-pkg-test-imports.mjs", "helpers/schema-docs-postgres.mjs", "helpers/trace/**",
 			]
 		}
 
@@ -312,6 +331,7 @@ pipeline: schema.#Pipeline & {
 				resources: {cpus: 4.0, memory_mb: 8192}
 				tasks: [
 					{name: "Check workspace package integrity", command: "node scripts/check-workspace-private-deps.mjs"},
+					{name: "Check cross-package test imports", command: "node helpers/check-cross-pkg-test-imports.mjs"},
 					{name: "Check module boundaries", command: "node scripts/check-boundaries.mjs"},
 					{name: "Check formatting", command: "pnpm format:check"},
 					{name: "Check packaging", command: "helpers/build-workspace-deps.sh --checked 'n8n-node-dev^...' && CI=true pnpm -r --reporter=silent pack --dry-run >/dev/null"},
@@ -377,17 +397,24 @@ pipeline: schema.#Pipeline & {
 			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
 		}
 
+		"@n8n/frontend-test-utils": jobs: typecheck: {
+			resources: {cpus: 2.0, memory_mb: 3072}
+			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+		}
+
 		"@n8n/n8n-nodes-langchain": {
 			resources:        {cpus: 2.0, memory_mb: 3072}
 			record_resources: {cpus: 2.0, memory_mb: 3072}
 			jobs: {
 				lint: {
-					resources: {cpus: 2.0, memory_mb: 3584}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+					// Measured N5 canary (#209): 1671 MB task / 1680 MB cgroup nonreclaim; 2048M -> c2m4g (2.4x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 				typecheck: {
-					resources: {cpus: 2.0, memory_mb: 4096}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+					// Measured N5 canary (#209): 1168 MB task / 1465 MB cgroup nonreclaim; 2048M -> c2m4g (2.8x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 			}
 		}
@@ -397,13 +424,14 @@ pipeline: schema.#Pipeline & {
 			record_resources: {cpus: 4.0, memory_mb: 6144}
 			jobs: {
 				lint: {
-					resources: {cpus: 2.0, memory_mb: 3584}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+					// Measured N9/N10 (#213/#214): 1860 MB task / 928–1143 MB cgroup nonreclaim; 2048M -> c2m4g (3.6-4.4x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 				typecheck: {
-					worker:    "github"
-					resources: {cpus: 2.0, memory_mb: 10240}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=10240"}]
+					// Measured N7 canary (#211): 5276 MB peak RAM; 8192M -> c2m10g fits mac1/ibp8 (13312M cap) with hosted spill.
+					resources: {cpus: 2.0, memory_mb: 8192}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=8192"}]
 				}
 				test: {
 					pr_pass_reuse: true
@@ -502,16 +530,30 @@ pipeline: schema.#Pipeline & {
 					services:         false
 					pr_pass_reuse:    true
 					resources: {cpus: 2.0, memory_mb: 6144}
+					// Full-suite --logHeapUsage scan (1,169 specs, 105-opus): only
+					// `nodes/Aws/S3/test/regression/requests.test.ts` exceeds 1 GiB (2,889 MB heap /
+					// 3.37 GiB RSS; #2 is 837 MB; #3+ <= 186 MB). Isolate that spec to a 1-worker
+					// subshell with a 3584M-4096M heap while keeping all 8 shards multi-worker.
+					tasks: [{
+						name:    "Run Tests"
+						command: _vitest
+						env: {
+							NODE_OPTIONS:       "--max-old-space-size=4096"
+							VITEST_HEAVY_SPECS: "nodes/Aws/S3/test/regression/requests.test.ts"
+							VITEST_HEAVY_HEAP_MB: "3584"
+						}
+					}]
 				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
 				// them by hand, test:integration:skip). Kafka's and MySQL's reach enve's broker and
 				// server (N8N_TEST_KAFKA_BROKER, N8N_TEST_MYSQL_*: patches/0001), not testcontainers.
 				integration: {
-					recorder:     "own_linux"
-					recorded_by:  ["enact-node"]
-					shards:       1
-					resources:    {cpus: 2.0, memory_mb: 4096}
-					target_scope: _target_scope & {#dir: P.dir, #tests: [P.dir + "/{credentials,nodes}/**/*.integration.test.ts"]}
+					recorder:         "own_linux"
+					recorded_by:      ["enact-node"]
+					shards:           1
+					resources:        {cpus: 2.0, memory_mb: 4096}
+					record_resources: {cpus: 2.0, memory_mb: 4096}
+					target_scope:     _target_scope & {#dir: P.dir, #tests: [P.dir + "/{credentials,nodes}/**/*.integration.test.ts"]}
 					tasks: [{
 						name:    "integration"
 						command: "VITEST_RUNNER_ARGS='--config vitest.integration.config.ts --coverage.enabled=false' helpers/vitest-runner.sh {relative_targets}"
@@ -1053,8 +1095,9 @@ pipeline: schema.#Pipeline & {
 					recorder:         "own_linux"
 					recorded_by:      ["enact-node"]
 					shards:           1
-					resources:        {cpus: 2.0, memory_mb: 4096}
-					record_resources: {cpus: 2.0, memory_mb: 4096}
+					// Measured N8 canary (#212): 172 MB task / 1728 MB cgroup nonreclaim (pnpm install); 2048M -> c2m4g (2.4x headroom).
+					resources:        {cpus: 2.0, memory_mb: 2048}
+					record_resources: {cpus: 2.0, memory_mb: 2048}
 					target_scope: _target_scope & {
 						#dir:    P.dir
 						#tests:  [P.dir + "/**/*.test.{ts,mjs}"]
