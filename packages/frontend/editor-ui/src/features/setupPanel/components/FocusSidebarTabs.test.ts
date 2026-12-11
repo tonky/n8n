@@ -152,3 +152,5 @@ describe('FocusSidebarTabs', () => {
 		expect(emitted('update:modelValue')).toEqual([['focus'], ['setup']]);
 	});
 });
+
+// canary N15: verify frontend:lint c2m4g + Gate 178 contracts verdict cache
