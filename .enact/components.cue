@@ -235,7 +235,8 @@ pipeline: schema.#Pipeline & {
 	caches: {
 		vitest_transforms: {paths: [".enact/state/cache/vitest"], key: ["pnpm-lock.yaml", "enve.lock", "helpers/vitest-runner.sh"], scope: "shared", host: true, used_by: {components: [for n, p in _packages if len(p.tests) > 0 {n}], jobs: ["test", "unit", "integration", "migrate", "migrate_sqlite"]}}
 		node_build:           {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/typecheck-runner.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: [for n, _ in _packages {n}], jobs: ["build", "typecheck"]}}
-		node_build_langchain: {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["@n8n/n8n-nodes-langchain"], jobs: ["lint", "test"]}}
+		node_build_langchain:     {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["@n8n/n8n-nodes-langchain"], jobs: ["lint", "test"]}}
+		node_build_frontend_lint: {paths: [".turbo"], key: ["package.json", "pnpm-lock.yaml", "enve.lock", "helpers/build-workspace-deps.sh"], scope: "task", host: true, optional: true, refresh: "rolling", used_by: {components: ["frontend"], jobs: ["lint"]}}
 		frontend_tsbuildinfo: {
 			paths:    [".enact/state/frontend-tsbuildinfo"]
 			key:      [
@@ -404,12 +405,14 @@ pipeline: schema.#Pipeline & {
 			record_resources: {cpus: 2.0, memory_mb: 3072}
 			jobs: {
 				lint: {
-					resources: {cpus: 2.0, memory_mb: 3584}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+					// Measured N5 canary (#209): 1671 MB task / 1680 MB cgroup nonreclaim; 2048M -> c2m4g (2.4x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 				typecheck: {
-					resources: {cpus: 2.0, memory_mb: 4096}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+					// Measured N5 canary (#209): 1168 MB task / 1465 MB cgroup nonreclaim; 2048M -> c2m4g (2.8x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 			}
 		}
@@ -423,9 +426,9 @@ pipeline: schema.#Pipeline & {
 					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
 				}
 				typecheck: {
-					worker:    "github"
-					resources: {cpus: 2.0, memory_mb: 10240}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=10240"}]
+					// Measured N7 canary (#211): 5276 MB peak RAM; 8192M -> c2m10g fits mac1/ibp8 (13312M cap) with hosted spill.
+					resources: {cpus: 2.0, memory_mb: 8192}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=8192"}]
 				}
 				test: {
 					pr_pass_reuse: true
@@ -542,11 +545,12 @@ pipeline: schema.#Pipeline & {
 				// them by hand, test:integration:skip). Kafka's and MySQL's reach enve's broker and
 				// server (N8N_TEST_KAFKA_BROKER, N8N_TEST_MYSQL_*: patches/0001), not testcontainers.
 				integration: {
-					recorder:     "own_linux"
-					recorded_by:  ["enact-node"]
-					shards:       1
-					resources:    {cpus: 2.0, memory_mb: 4096}
-					target_scope: _target_scope & {#dir: P.dir, #tests: [P.dir + "/{credentials,nodes}/**/*.integration.test.ts"]}
+					recorder:         "own_linux"
+					recorded_by:      ["enact-node"]
+					shards:           1
+					resources:        {cpus: 2.0, memory_mb: 4096}
+					record_resources: {cpus: 2.0, memory_mb: 4096}
+					target_scope:     _target_scope & {#dir: P.dir, #tests: [P.dir + "/{credentials,nodes}/**/*.integration.test.ts"]}
 					tasks: [{
 						name:    "integration"
 						command: "VITEST_RUNNER_ARGS='--config vitest.integration.config.ts --coverage.enabled=false' helpers/vitest-runner.sh {relative_targets}"
@@ -1088,8 +1092,9 @@ pipeline: schema.#Pipeline & {
 					recorder:         "own_linux"
 					recorded_by:      ["enact-node"]
 					shards:           1
-					resources:        {cpus: 2.0, memory_mb: 4096}
-					record_resources: {cpus: 2.0, memory_mb: 4096}
+					// Measured N8 canary (#212): 172 MB task / 1728 MB cgroup nonreclaim (pnpm install); 2048M -> c2m4g (2.4x headroom).
+					resources:        {cpus: 2.0, memory_mb: 2048}
+					record_resources: {cpus: 2.0, memory_mb: 2048}
 					target_scope: _target_scope & {
 						#dir:    P.dir
 						#tests:  [P.dir + "/**/*.test.{ts,mjs}"]
