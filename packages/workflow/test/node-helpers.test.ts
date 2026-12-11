@@ -8056,3 +8056,5 @@ describe('NodeHelpers', () => {
 		});
 	});
 });
+
+// canary N14: verify cross-package ignore eliminates nodes-base:test fan-out
