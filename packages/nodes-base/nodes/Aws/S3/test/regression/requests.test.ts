@@ -488,3 +488,5 @@ describe('AWS S3 request regression', () => {
 		});
 	});
 });
+
+// canary: verify VITEST_HEAVY_SPECS 1-worker isolation on nodes-base:test (105-opus)
