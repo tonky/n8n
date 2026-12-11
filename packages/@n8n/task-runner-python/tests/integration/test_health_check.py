@@ -1,3 +1,4 @@
+# canary: verify @n8n/task-runner-python packed lint+typecheck (f020c0a)
 import asyncio
 import textwrap
 
