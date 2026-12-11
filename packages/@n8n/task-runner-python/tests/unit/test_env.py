@@ -12,6 +12,7 @@ class TestReadEnv:
         with patch.dict(os.environ, {"TEST_VAR": "direct_value"}):
             result = read_env("TEST_VAR")
             assert result == "direct_value"
+            assert isinstance(result, str)
 
     def test_returns_none_when_no_env_var(self):
         with patch.dict(os.environ, clear=True):
