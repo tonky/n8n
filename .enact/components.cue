@@ -49,6 +49,7 @@ _target_scope: {
 	rules: [
 		if len(#ignore) > 0 {match: #ignore, action: "ignore"},
 		{match: ["docs/generated/**", ".tbls.*.yml", "packages/**/{README,AGENTS,CHANGELOG,LICENSE}*.md"], action: "ignore"},
+		{match: [for _, p in _packages if p.dir != #dir {p.dir + "/**/*.{test,spec,stories}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"}], action: "ignore"},
 		if #dir != "packages/frontend/@n8n/i18n" {match: ["packages/frontend/@n8n/i18n/src/locales/*.json"], action: "ignore"},
 		if len(#runner) > 0 {match: #runner, action: "full_component"},
 		{match: ["packages/**/*.{ts,tsx,mts,cts,js,mjs,cjs,vue,md}", "packages/**/package.json"], engine: "reach"},
@@ -308,7 +309,7 @@ pipeline: schema.#Pipeline & {
 				"scripts/mutation-health/**", "scripts/schema-telemetry/**", "scripts/telemetry/**",
 				"helpers/vitest-runner.sh", "helpers/lint-runner.sh", "helpers/typecheck-runner.sh",
 				"helpers/repair-node-modules.sh", "helpers/pnpm-store.sh",
-				"helpers/build-workspace-deps.sh", "helpers/schema-docs-postgres.mjs", "helpers/trace/**",
+				"helpers/build-workspace-deps.sh", "helpers/check-cross-pkg-test-imports.mjs", "helpers/schema-docs-postgres.mjs", "helpers/trace/**",
 			]
 		}
 
@@ -330,6 +331,7 @@ pipeline: schema.#Pipeline & {
 				resources: {cpus: 4.0, memory_mb: 8192}
 				tasks: [
 					{name: "Check workspace package integrity", command: "node scripts/check-workspace-private-deps.mjs"},
+					{name: "Check cross-package test imports", command: "node helpers/check-cross-pkg-test-imports.mjs"},
 					{name: "Check module boundaries", command: "node scripts/check-boundaries.mjs"},
 					{name: "Check formatting", command: "pnpm format:check"},
 					{name: "Check packaging", command: "helpers/build-workspace-deps.sh --checked 'n8n-node-dev^...' && CI=true pnpm -r --reporter=silent pack --dry-run >/dev/null"},
@@ -422,8 +424,9 @@ pipeline: schema.#Pipeline & {
 			record_resources: {cpus: 4.0, memory_mb: 6144}
 			jobs: {
 				lint: {
-					resources: {cpus: 2.0, memory_mb: 3584}
-					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
+					// Measured N9/N10 (#213/#214): 1860 MB task / 928–1143 MB cgroup nonreclaim; 2048M -> c2m4g (3.6-4.4x headroom).
+					resources: {cpus: 2.0, memory_mb: 2048}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=2560"}]
 				}
 				typecheck: {
 					// Measured N7 canary (#211): 5276 MB peak RAM; 8192M -> c2m10g fits mac1/ibp8 (13312M cap) with hosted spill.

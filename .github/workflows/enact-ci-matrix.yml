@@ -886,6 +886,15 @@ jobs:
         ENACT_CACHE_OUTCOMES_FILE: ${{ runner.temp }}/enact-cache-outcomes.jsonl
         ENACT_HOST_CACHE_KEY: node_build-${{ runner.os }}-${{ matrix.task_id }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh') }}
         ENACT_HOST_CACHE_PATHS: .turbo
+    - name: restore Host Cache [node_build_frontend_lint]
+      id: host_cache_node_build_frontend_lint
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_frontend_lint,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      run: enact ci host-cache restore
+      env:
+        ENACT_CACHE_OUTCOMES_FILE: ${{ runner.temp }}/enact-cache-outcomes.jsonl
+        ENACT_HOST_CACHE_KEY: node_build_frontend_lint-${{ runner.os }}-${{ matrix.task_id }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh') }}
+        ENACT_HOST_CACHE_PATHS: .turbo
     - name: restore Host Cache [node_build_langchain]
       id: host_cache_node_build_langchain
       if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_langchain,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -953,6 +962,18 @@ jobs:
             node_build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task_id }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh') }}-
             node_build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task_id }}-
             node_build-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore Cache [node_build_frontend_lint]
+        id: cache_node_build_frontend_lint
+        if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',node_build_frontend_lint,') && steps.host_cache_node_build_frontend_lint.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          key: node_build_frontend_lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task_id }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh') }}-${{ github.sha }}
+          path: .turbo
+          restore-keys: |-
+            node_build_frontend_lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task_id }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh') }}-
+            node_build_frontend_lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task_id }}-
+            node_build_frontend_lint-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore Cache [node_build_langchain]
         id: cache_node_build_langchain
         if: ${{ (contains(format(',{0},', steps.plan.outputs.caches), ',node_build_langchain,') && steps.host_cache_node_build_langchain.outputs.hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1509,6 +1530,14 @@ jobs:
       env:
         ENACT_HOST_CACHE_KEY: node_build-${{ runner.os }}-${{ matrix.task_id }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/typecheck-runner.sh') }}
         ENACT_HOST_CACHE_PATHS: .turbo
+    - name: save Host Cache [node_build_frontend_lint]
+      id: save_host_cache_node_build_frontend_lint
+      if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_frontend_lint,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      run: enact ci host-cache save --optional
+      env:
+        ENACT_HOST_CACHE_KEY: node_build_frontend_lint-${{ runner.os }}-${{ matrix.task_id }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh') }}
+        ENACT_HOST_CACHE_PATHS: .turbo
     - name: save Host Cache [node_build_langchain]
       id: save_host_cache_node_build_langchain
       if: ${{ (steps.runner_caches.outputs.host != '' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_langchain,')) && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1564,6 +1593,13 @@ jobs:
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.cache_node_build.outputs.cache-primary-key }}
+          path: .turbo
+      - name: Save Cache [node_build_frontend_lint]
+        if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_frontend_lint,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_node_build_frontend_lint.outputs.hit != 'true' && steps.cache_node_build_frontend_lint.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build_frontend_lint.outputs.cache-matched-key, format('node_build_frontend_lint-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components')) && steps.cache_node_build_frontend_lint.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.cache_node_build_frontend_lint.outputs.cache-primary-key }}
           path: .turbo
       - name: Save Cache [node_build_langchain]
         if: ${{ ((env.ENACT_SAVE_EVENT == 'true' && contains(format(',{0},', steps.plan.outputs.caches), ',node_build_langchain,') && (steps.plan.outputs.shard_index == '' || steps.plan.outputs.shard_index == '1') && steps.host_cache_node_build_langchain.outputs.hit != 'true' && steps.cache_node_build_langchain.outputs.cache-primary-key != '' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch || !startsWith(steps.cache_node_build_langchain.outputs.cache-matched-key, format('node_build_langchain-{0}-{1}-{2}-{3}-', runner.os, runner.arch, matrix.task_id, hashFiles('package.json', 'pnpm-lock.yaml', 'enve.lock', 'helpers/build-workspace-deps.sh'))))) && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'enact' || github.ref_name == 'opt/components')) && steps.cache_node_build_langchain.outputs.cache-hit != 'true') && !steps.skip.outputs.hit && steps.outputs-host-recover.outputs.cache-hit != 'true' }}
@@ -1670,6 +1706,7 @@ jobs:
         ENACT_ADVISORY_STEPS: |-
           save_host_cache_frontend_tsbuildinfo|save Host Cache [frontend_tsbuildinfo]|${{ steps.save_host_cache_frontend_tsbuildinfo.outcome }}||
           save_host_cache_node_build|save Host Cache [node_build]|${{ steps.save_host_cache_node_build.outcome }}||
+          save_host_cache_node_build_frontend_lint|save Host Cache [node_build_frontend_lint]|${{ steps.save_host_cache_node_build_frontend_lint.outcome }}||
           save_host_cache_node_build_langchain|save Host Cache [node_build_langchain]|${{ steps.save_host_cache_node_build_langchain.outcome }}||
           save_host_cache_vitest_transforms|save Host Cache [vitest_transforms]|${{ steps.save_host_cache_vitest_transforms.outcome }}||
           outputs-host-save|Save Built Outputs to the Host Cache|${{ steps.outputs-host-save.outcome }}||
