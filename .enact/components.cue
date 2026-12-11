@@ -469,7 +469,13 @@ pipeline: schema.#Pipeline & {
 		"@n8n/frontend-module-roles": {
 			resources:        {cpus: 2.0, memory_mb: 4096}
 			record_resources: {cpus: 2.0, memory_mb: 4096}
-			jobs: test: tasks: [{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+			jobs: {
+				test: tasks: [{name: "Run Tests", command: _vitest, env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+				typecheck: {
+					resources: {cpus: 2.0, memory_mb: 4096}
+					tasks: [{env: NODE_OPTIONS: "--max-old-space-size=4096"}]
+				}
+			}
 		}
 
 		"@n8n/n8n-node-codegen": {
