@@ -266,11 +266,28 @@ pipeline: schema.#Pipeline & {
 		root: {
 			name: "root", title: "n8n Environment & Pipeline", root: "."
 			watch_paths: [
-				"enve.cue", "enve.lock", "ENACT.md", ".enact/*.cue", ".enact/environments/shared/**", "cue.mod", "bin/**", ".github/CODEOWNERS", ".github/workflows/**",
+				"enve.cue", "enve.lock", "ENACT.md", ".enact/{ci,components,packages}.cue", ".enact/environments/shared/**", "bin/**", ".github/CODEOWNERS",
 				".githooks/**", ".gitignore", ".gitattributes", ".editorconfig",
 			]
 			depends_on:      []
 			workspace_scope: include_dependencies: true
+		}
+
+		// Temporary user-authorized component-optimization phase isolation (093-agy, 094-opus, 095-codex):
+		// binary pins, schema pins, and explicit generated workflows do not invalidate `root` until
+		// AX102 + semantic binary diff land. `ci.cue` and component CUE files remain on `root` via brace glob.
+		"ci-infra": {
+			name: "ci-infra", title: "CI binary pins and generated workflows", root: "."
+			watch_paths: [
+				".enact/ci_binaries.cue",
+				"cue.mod",
+				".github/workflows/enact-ci.yml",
+				".github/workflows/enact-ci-matrix.yml",
+				".github/workflows/enact-warm.yml",
+				".github/workflows/enact-promote.yml",
+				".github/workflows/enact-pr-cleanup.yml",
+			]
+			depends_on: []
 		}
 
 		"js-root": {
@@ -375,6 +392,11 @@ pipeline: schema.#Pipeline & {
 		"nodes-base": jobs: typecheck: {
 			resources: {cpus: 2.0, memory_mb: 6144}
 			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=6144"}]
+		}
+
+		"@n8n/frontend-test-utils": jobs: typecheck: {
+			resources: {cpus: 2.0, memory_mb: 3072}
+			tasks: [{env: NODE_OPTIONS: "--max-old-space-size=3072"}]
 		}
 
 		"@n8n/n8n-nodes-langchain": {
@@ -502,6 +524,19 @@ pipeline: schema.#Pipeline & {
 					services:         false
 					pr_pass_reuse:    true
 					resources: {cpus: 2.0, memory_mb: 6144}
+					// Full-suite --logHeapUsage scan (1,169 specs, 105-opus): only
+					// `nodes/Aws/S3/test/regression/requests.test.ts` exceeds 1 GiB (2,889 MB heap /
+					// 3.37 GiB RSS; #2 is 837 MB; #3+ <= 186 MB). Isolate that spec to a 1-worker
+					// subshell with a 3584M-4096M heap while keeping all 8 shards multi-worker.
+					tasks: [{
+						name:    "Run Tests"
+						command: _vitest
+						env: {
+							NODE_OPTIONS:       "--max-old-space-size=4096"
+							VITEST_HEAVY_SPECS: "nodes/Aws/S3/test/regression/requests.test.ts"
+							VITEST_HEAVY_HEAP_MB: "3584"
+						}
+					}]
 				}
 				// Every `*.integration.test.ts`, under upstream's integration config (upstream runs
 				// them by hand, test:integration:skip). Kafka's and MySQL's reach enve's broker and

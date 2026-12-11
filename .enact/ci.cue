@@ -91,59 +91,6 @@ pipeline: schema.#Pipeline & {
 			repo:       "tonky/n8n"
 			branch:     "enact"
 		}
-		binaries: {
-			dest:   "job_local"
-			inputs: [".enact/ci.cue"]
-			fetch: """
-				set -euo pipefail
-				case "$(uname -m)" in
-				  aarch64|arm64)
-				    P=linux-aarch64
-				    S_enact="ac5693a5bbcb16b3ca6796c88fc05ba51cf0d44e7b643c505530d5cc80473cb8"
-				    S_enve="9dbb6bac081c80b786738bc586142969dfbca34e7d073487386f75ff862dcf1e"
-				    S_loader="9f1fe1ab2285068a3ab8ff190d5c765ebb1fb561d966854329e94006faf70c12"
-				    ;;
-				  *)
-				    P=linux-x86_64
-				    S_enact="6b7907ca07b0573385e89a979abf266ffa6153e1adea48595c3ef0b906461675"
-				    S_enve="485f6451b6ebdeed4fc5fb977aba43df036553cb8581bdac00072f9493a2bfb4"
-				    S_loader="7092905f3ce00245ca8ed8e0a12de307167293b78a8fe7580075f4687f67d927"
-				    ;;
-				esac
-				tag="enact-bin-3a0ee04d54aaf23b-cb-e21ae1a1dc65"
-				base="https://github.com/tonky/n8n/releases/download/$tag"
-				dest="${ENACT_BINARIES_DIR:?}/$P"
-				mkdir -p "$dest"
-				bins=(enact enve enact-ebpf-loader)
-				verify_bins() {
-				  local d="$1" s="${2:-}"
-				  printf '%s  %s
-%s  %s
-%s  %s
-' "$S_enact" "$d/enact$s" "$S_enve" "$d/enve$s" "$S_loader" "$d/enact-ebpf-loader$s" | sha256sum -c --quiet -
-				}
-				dl() { for b in "${bins[@]}"; do curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 "$base/$b-$P" -o "$1/$b$2"; done; }
-				if [ -n "${ENACT_HOST_CACHE:-}" ] && [ -d "$ENACT_HOST_CACHE" ]; then
-				  cdir="$ENACT_HOST_CACHE/shared/enact-bin/$tag/$P"
-				  mkdir -p "$cdir"
-				  (
-				    flock -x 9
-				    trap 'rm -f "$cdir"/*.tmp.$$' EXIT
-				    if [ ! -f "$cdir/.complete" ] || ! verify_bins "$cdir"; then
-				      rm -f "$cdir/.complete"
-				      dl "$cdir" ".tmp.$$"
-				      verify_bins "$cdir" ".tmp.$$"
-				      for b in "${bins[@]}"; do chmod +x "$cdir/$b.tmp.$$" && mv -f "$cdir/$b.tmp.$$" "$cdir/$b"; done
-				      touch "$cdir/.complete"
-				    fi
-				    cp -p "$cdir/enact" "$cdir/enve" "$cdir/enact-ebpf-loader" "$dest/"
-				  ) 9>"$cdir/.lock"
-				else
-				  dl "$dest" "" && chmod +x "$dest/enact" "$dest/enve" "$dest/enact-ebpf-loader"
-				fi
-				verify_bins "$dest"
-				"""
-		}
 		budget: {enforce: false, untraced_tests: 20, wall_minutes: 30}
 		workers: {
 			github: {
@@ -231,7 +178,7 @@ pipeline: schema.#Pipeline & {
 			layout: "staged", services: "on_demand"
 			concurrency: {scope: "branch", cancel_in_progress: true}
 			triggers: {
-				pull_request: branches: ["enact"]
+				pull_request: branches: ["enact", "opt/components"]
 			}
 			stages: [_preflightStage, _testStage]
 		}
