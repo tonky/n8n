@@ -16,3 +16,5 @@ describe('computeBackoff', () => {
 		expect(computeBackoff(5, 5000, 1000)).toBe(5000);
 	});
 });
+
+// canary N12: narrow 1-file canary for @n8n/db
