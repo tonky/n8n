@@ -21,6 +21,7 @@ function createStore(): { store: QdrantVectorStore; upsert: ReturnType<typeof vi
 	return { store, upsert };
 }
 
+// Leaf canary for @n8n/agents
 describe('QdrantVectorStore point id validation', () => {
 	it.each([
 		['hyphenated', '550e8400-e29b-41d4-a716-446655440000'],
