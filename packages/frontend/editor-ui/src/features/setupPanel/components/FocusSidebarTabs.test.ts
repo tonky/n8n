@@ -152,3 +152,5 @@ describe('FocusSidebarTabs', () => {
 		expect(emitted('update:modelValue')).toEqual([['focus'], ['setup']]);
 	});
 });
+
+// canary N10: verify warm mac1 frontend_tsbuildinfo host cache
