@@ -152,3 +152,5 @@ describe('FocusSidebarTabs', () => {
 		expect(emitted('update:modelValue')).toEqual([['focus'], ['setup']]);
 	});
 });
+
+// canary N9: verify frontend self-hosted typecheck + node_build_frontend_lint + Gate 177
