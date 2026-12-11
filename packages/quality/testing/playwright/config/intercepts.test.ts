@@ -146,3 +146,5 @@ describe('setupDefaultInterceptors workflow settings', () => {
 		expect(await dispatch('POST', 'http://localhost:5678/rest/workflows', {})).toBeUndefined();
 	});
 });
+
+// canary: narrow 1-file canary for playwright:unit RAM measurement
