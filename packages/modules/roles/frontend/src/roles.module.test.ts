@@ -44,6 +44,7 @@ async function loadView(record: RouteRecordNormalized) {
 describe('RolesModule', () => {
 	it('has the id roles', () => {
 		expect(RolesModule.id).toBe('roles');
+		expect(typeof RolesModule.id).toBe('string');
 	});
 
 	// No backend module `roles` exists, so `isModuleActive('roles')` is always false. A
