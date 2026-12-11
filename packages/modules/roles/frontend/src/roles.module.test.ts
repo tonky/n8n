@@ -151,3 +151,4 @@ describe('RolesModule', () => {
 		});
 	});
 });
+// canary: verify roles typecheck 4096 MiB + canonical workFolder
