@@ -146,3 +146,5 @@ describe('defineRenderer', () => {
 		expect(getByTestId('provided')).toHaveTextContent('9');
 	});
 });
+
+// canary: verify @n8n/frontend-test-utils:typecheck 3072M RAM/heap fix (086-codex)
