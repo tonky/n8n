@@ -427,7 +427,7 @@ pipeline: schema.#Pipeline & {
 			workspace_scope: include: [P.dir, for b in P.bundles {b}]
 		}
 
-		for n in ["@n8n/engine", "@n8n/node-engine-compatibility"] {
+		for n in ["@n8n/node-engine-compatibility"] {
 			(n): {
 				let Services = [n8n.services.postgres]
 				services:    Services
