@@ -176,3 +176,5 @@ describe('AnthropicApi Credential', () => {
 		});
 	});
 });
+
+// canary: narrow 1-file canary for @n8n/n8n-nodes-langchain
